@@ -466,12 +466,17 @@ export async function joinPdfs(parts) {
   return whole.save({ useObjectStreams: true });
 }
 
+// Today's date where the person is, as 2026-12-18, for the downloaded file's name (Lee).
+function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 async function downloadMarked(job, btn) {
   btn.disabled = true; const label = btn.textContent; btn.textContent = "Preparing…";
   try {
     const bytes = await joinPdfs(await fetchParts(job.outputs));
     const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
-      download: job.plan_name.replace(/\.pdf$/i, "") + " - marked.pdf" });
+      download: `${job.plan_name.replace(/\.pdf$/i, "")} - marked ${localDate()}.pdf` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   } catch (e) { fail("Download failed", e); }
