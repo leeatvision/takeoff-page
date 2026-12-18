@@ -69,19 +69,37 @@ async function route() {
 
 // ---------- sign in ----------
 function showSignIn() {
+  // The same email and 6-digit PIN as Vision's other app: its existing sign-in function (pin-auth) checks the PIN
+  // and hands back a session. Nobody has a separate password, and no email is sent. Takeoff jobs stay visible
+  // only to the people on takeoff.allowed_emails.
   const email = h("input", { type: "email", autocomplete: "username", required: true });
-  const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const pin = h("input", { type: "password", inputmode: "numeric", autocomplete: "current-password", maxlength: "6",
+    pattern: "[0-9]{6}", required: true });
   const msg = h("div");
+  const go = h("button", { class: "primary", type: "submit" }, "Sign in");
   const form = h("form", { class: "card", style: "max-width:460px;margin:40px auto" },
     h("h1", {}, "Sign in"),
-    h("p", { class: "muted small" }, "Use your Vision (VES Database) account. Only listed people can use the takeoff app."),
-    h("label", {}, "Email"), email, h("label", {}, "Password"), pw,
-    h("div", { style: "margin-top:16px" }, h("button", { class: "primary", type: "submit" }, "Sign in")), msg);
+    h("p", { class: "muted small" }, "Use your email and the same 6-digit PIN as Vision's other app. Only listed people can use the takeoff app."),
+    h("label", {}, "Email"), email, h("label", {}, "6-digit PIN"), pin,
+    h("div", { style: "margin-top:16px" }, go), msg);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     msg.replaceChildren();
-    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pw.value });
-    if (error) msg.replaceChildren(h("div", { class: "error" }, "Sign-in failed: " + error.message));
+    go.disabled = true;
+    try {
+      const { data, error } = await sb.functions.invoke("pin-auth",
+        { body: { action: "login", email: email.value.trim().toLowerCase(), pin: pin.value.trim() } });
+      if (error) {
+        let text = error.message;
+        try { text = (await error.context.json()).error || text; } catch {}
+        throw new Error(text);
+      }
+      const { error: se } = await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+      if (se) throw se;
+    } catch (e) {
+      msg.replaceChildren(h("div", { class: "error" }, "Sign-in failed: " + (e.message || e)));
+      go.disabled = false;
+    }
   });
   main.replaceChildren(form);
 }
