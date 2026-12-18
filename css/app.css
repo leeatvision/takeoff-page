@@ -52,3 +52,12 @@ tbody tr:hover { background: #fafbfc; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2430; color: #fff;
   padding: 10px 16px; border-radius: 6px; font-size: 14px; }
 .scroll { max-height: 70vh; overflow: auto; }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.thumb { border: 2px solid var(--line); border-radius: 6px; padding: 6px; cursor: pointer; background: #fff; }
+.thumb.skip { opacity: .45; }
+.thumb.sel { border-color: var(--accent); }
+.thumb .pic { aspect-ratio: 17 / 11; display: flex; align-items: center; justify-content: center; background: #f3f4f6; }
+.thumb .pic img { max-width: 100%; max-height: 100%; display: block; }
+.thumb .cap { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 14px; }
+.thumb .tick { margin: 0; color: var(--ink); font-size: 14px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.thumb .tick input { width: 18px; height: 18px; }

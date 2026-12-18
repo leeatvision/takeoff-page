@@ -333,22 +333,28 @@ async function showJob(id) {
     paintTable(); paintEstimate();
   };
 
-  const tbody = h("tbody");
-  const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it here."));
+  const grid = h("div", { class: "thumbs" });
+  const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it large here."));
   let selected = null;
-  const showResults = sheets.some((s) => s.status);
+  const thumbObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); queueThumb(job, Number(e.target.dataset.page), e.target); }
+  }, { rootMargin: "400px" });
   function paintTable() {
-    tbody.replaceChildren(...sheets.map((s) => {
-      const box = h("input", { type: "checkbox", checked: s.chosen, disabled: active,
+    grid.replaceChildren(...sheets.map((s) => {
+      const box = h("input", { type: "checkbox", checked: s.chosen, disabled: active, title: "Read this sheet",
         onclick: (ev) => ev.stopPropagation(), onchange: (ev) => setChosen([s.page], ev.target.checked) });
-      return h("tr", { class: (s.chosen ? "" : "skip ") + (selected === s.page ? "sel" : ""), style: "cursor:pointer",
+      const pic = h("div", { class: "pic", "data-page": s.page });
+      const cached = thumbCache.get(`${job.id}:${s.page}`);
+      if (cached) pic.append(h("img", { src: cached, alt: `Page ${s.page}` })); else thumbObserver.observe(pic);
+      const read = [s.sheet_number, s.sheet_name].filter(Boolean).join(" ");
+      return h("div", { class: "thumb " + (s.chosen ? "" : "skip ") + (selected === s.page ? "sel" : ""),
         onclick: () => { selected = s.page; paintTable(); showPreview(job, s.page, preview); } },
-        h("td", {}, box), h("td", {}, s.page),
-        h("td", {}, s.guess_number || h("span", { class: "muted" }, "?")),
-        h("td", {}, s.guess_name),
-        h("td", { class: "small" }, s.suggested ? "read" : h("span", { class: "muted" }, "skip")),
-        showResults ? h("td", {}, [s.sheet_number, s.sheet_name].filter(Boolean).join(" ")) : null,
-        showResults ? h("td", { class: "small" }, s.status ? statusPill(s.status) : "") : null);
+        pic,
+        h("div", { class: "cap" }, h("label", { class: "tick", onclick: (ev) => ev.stopPropagation() }, box,
+          ` Page ${s.page}`), h("span", { class: "muted" }, s.guess_number || "")),
+        !s.suggested ? h("div", { class: "small muted" }, "suggested: skip") : null,
+        read ? h("div", { class: "small" }, read) : null,
+        s.status ? h("div", { class: "small" }, statusPill(s.status)) : null);
     }));
   }
   runBtn.addEventListener("click", () => startRun(id, false, runBtn, runMsg));
@@ -360,11 +366,8 @@ async function showJob(id) {
         h("button", { disabled: active, onclick: () => setChosen("suggested", true) }, "Tick suggested"),
         h("button", { disabled: active, onclick: () => setChosen("all", true) }, "Tick all"),
         h("button", { disabled: active, onclick: () => setChosen("all", false) }, "Untick all"))),
-    h("p", { class: "small muted" }, "Sheet numbers here are read from the PDF's text before the run and may be blank or wrong; the run reads each title block. Untick the sheets to skip; they're listed as \"skipped by you\"."),
-    h("div", { class: "scroll" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "Read"), h("th", {}, "Page"), h("th", {}, "Sheet"), h("th", {}, "Name"),
-        h("th", {}, "Suggested"), showResults ? h("th", {}, "Claude read") : null, showResults ? h("th", {}, "Last run") : null)),
-      tbody)));
+    h("p", { class: "small muted" }, "Untick the sheets to skip; they're listed as \"skipped by you\". Click a sheet to see it large. The run reads each sheet's number and name from its title block."),
+    h("div", { class: "scroll" }, grid));
 
   const side = h("div", { class: "sticky" },
     h("div", { class: "card" }, estimateBox, h("div", { style: "margin-top:12px" }, runBtn), runMsg),
@@ -475,15 +478,48 @@ async function downloadMarked(job, btn) {
   btn.disabled = false; btn.textContent = label;
 }
 
+const thumbCache = new Map(); // "<job>:<page>" -> image, so ticking doesn't redraw
+let thumbChain = Promise.resolve();
+function queueThumb(job, pageNo, holder) {
+  thumbChain = thumbChain.then(async () => {
+    const key = `${job.id}:${pageNo}`;
+    if (thumbCache.has(key)) { holder.replaceChildren(h("img", { src: thumbCache.get(key), alt: `Page ${pageNo}` })); return; }
+    try {
+      const doc = await planDoc(job);
+      const page = await doc.getPage(pageNo);
+      const vp0 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 360 / Math.max(vp0.width, vp0.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      page.cleanup();
+      const url = canvas.toDataURL("image/jpeg", 0.8);
+      thumbCache.set(`${job.id}:${pageNo}`, url);
+      holder.replaceChildren(h("img", { src: url, alt: `Page ${pageNo}` }));
+    } catch (e) { holder.replaceChildren(h("span", { class: "small muted" }, "No preview")); console.warn(e); }
+  });
+}
+
+// The plan set as pdf.js sees it, downloaded once per job (or kept from the upload).
+let planLoading = null;
+async function planDoc(job) {
+  if (openPdf.jobId === job.id) return openPdf.doc;
+  if (!planLoading || planLoading.jobId !== job.id) {
+    planLoading = { jobId: job.id, promise: (async () => {
+      const parts = job.plan_parts.slice().sort((a, b) => a.first_page - b.first_page).map((p) => p.path);
+      const doc = await pdfjs.getDocument({ data: await joinPdfs(await fetchParts(parts)) }).promise;
+      openPdf = { jobId: job.id, doc };
+      return doc;
+    })() };
+  }
+  return planLoading.promise;
+}
+
 async function showPreview(job, pageNo, box) {
   box.replaceChildren(h("p", { class: "muted small" }, `Loading page ${pageNo}…`));
   try {
-    if (openPdf.jobId !== job.id) {
-      box.replaceChildren(h("p", { class: "muted small" }, "Downloading the plan set for previews (once)…"));
-      const bytes = await joinPdfs(await fetchParts(job.plan_parts.slice().sort((a, b) => a.first_page - b.first_page).map((p) => p.path)));
-      openPdf = { jobId: job.id, doc: await pdfjs.getDocument({ data: bytes }).promise };
-    }
-    const page = await openPdf.doc.getPage(pageNo);
+    const doc = await planDoc(job);
+    const page = await doc.getPage(pageNo);
     const vp0 = page.getViewport({ scale: 1 });
     const vp = page.getViewport({ scale: 900 / Math.max(vp0.width, vp0.height) });
     const canvas = h("canvas", { width: Math.round(vp.width), height: Math.round(vp.height) });
