@@ -1,0 +1,477 @@
+// Vision Electrical takeoff page (milestone 1: light skeleton, ADR 0047).
+// Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF.
+// The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
+// run happens on GitHub Actions, started by the Supabase function `start-run`.
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js";
+import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { schema: SCHEMA } });
+const main = document.getElementById("main");
+const ACTIVE = ["queued", "running"];
+let pollTimer = null;
+let settingsCache = null;
+let openPdf = { jobId: null, doc: null }; // the plan set open for previews
+
+// ---------- small helpers ----------
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+};
+const money = (d) => "$" + Number(d || 0).toFixed(2);
+const when = (t) => (t ? new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
+function toast(msg, ms = 3500) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+function statusPill(s) {
+  const cls = { finished: "ok", "finished with problems": "warn", failed: "bad", queued: "run", running: "run" }[s] || "";
+  return h("span", { class: "pill " + cls }, s === "ready" ? "ready to run" : s);
+}
+function fail(where, error) {
+  console.error(where, error);
+  toast(`${where}: ${error?.message || error}`, 8000);
+}
+async function settings() {
+  if (settingsCache) return settingsCache;
+  const { data, error } = await sb.from("settings").select("key,value");
+  if (error) throw error;
+  settingsCache = Object.fromEntries(data.map((r) => [r.key, r.value]));
+  return settingsCache;
+}
+
+// ---------- routing ----------
+window.addEventListener("hashchange", route);
+sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN" || event === "SIGNED_OUT") route(); });
+document.getElementById("sign-out").addEventListener("click", async () => { await sb.auth.signOut(); location.hash = "#/"; });
+
+async function route() {
+  clearInterval(pollTimer);
+  const { data: { session } } = await sb.auth.getSession();
+  document.getElementById("nav").hidden = !session;
+  if (!session) return showSignIn();
+  document.getElementById("who").textContent = session.user.email;
+  const m = location.hash.match(/^#\/job\/([0-9a-f-]{36})$/);
+  try {
+    if (m) await showJob(m[1]);
+    else await showHome();
+  } catch (e) { fail("Couldn't load the page", e); }
+}
+
+// ---------- sign in ----------
+function showSignIn() {
+  const email = h("input", { type: "email", autocomplete: "username", required: true });
+  const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const msg = h("div");
+  const form = h("form", { class: "card", style: "max-width:460px;margin:40px auto" },
+    h("h1", {}, "Sign in"),
+    h("p", { class: "muted small" }, "Use your Vision (VES Database) account. Only listed people can use the takeoff app."),
+    h("label", {}, "Email"), email, h("label", {}, "Password"), pw,
+    h("div", { style: "margin-top:16px" }, h("button", { class: "primary", type: "submit" }, "Sign in")), msg);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    msg.replaceChildren();
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pw.value });
+    if (error) msg.replaceChildren(h("div", { class: "error" }, "Sign-in failed: " + error.message));
+  });
+  main.replaceChildren(form);
+}
+
+// ---------- home: new job + jobs list ----------
+async function showHome() {
+  const allowed = await sb.from("allowed_emails").select("email").limit(1);
+  if (allowed.error || !allowed.data.length) {
+    main.replaceChildren(h("div", { class: "card" }, h("h1", {}, "Not on the list"),
+      h("p", {}, "You're signed in, but this account isn't on the takeoff app's list. Ask Lee to add it.")));
+    return;
+  }
+  const [{ data: builders, error: be }, { data: jobs, error: je }] = await Promise.all([
+    sb.from("builders").select("name").order("name"),
+    sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status").order("created_at", { ascending: false }).limit(50),
+  ]);
+  if (be || je) throw be || je;
+
+  const builderSel = h("select", {}, h("option", { value: "" }, "Pick the builder…"),
+    builders.map((b) => h("option", { value: b.name }, b.name)), h("option", { value: "__new" }, "Add a builder…"));
+  const newBuilder = h("input", { type: "text", placeholder: "Builder's name", hidden: true });
+  builderSel.addEventListener("change", () => { newBuilder.hidden = builderSel.value !== "__new"; });
+  const file = h("input", { type: "file", accept: "application/pdf,.pdf" });
+  const status = h("div", { class: "small muted", style: "margin-top:10px" });
+  const go = h("button", { class: "primary", type: "submit" }, "Upload");
+  const form = h("form", { class: "card" },
+    h("h2", {}, "New job"),
+    h("label", {}, "Builder"), builderSel, newBuilder,
+    h("label", {}, "The whole plan set (PDF)"), file,
+    h("div", { style: "margin-top:14px" }, go), status);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    let builder = builderSel.value === "__new" ? newBuilder.value.trim() : builderSel.value;
+    if (!builder) return toast("Pick the builder first. The app never guesses one.");
+    if (!file.files[0]) return toast("Choose the plan set PDF.");
+    go.disabled = true;
+    try {
+      if (builderSel.value === "__new") {
+        const { error } = await sb.from("builders").insert({ name: builder });
+        if (error && error.code !== "23505") throw error;
+      }
+      const jobId = await uploadPlanSet(file.files[0], builder, (t) => (status.textContent = t));
+      location.hash = `#/job/${jobId}`;
+    } catch (e) {
+      status.replaceChildren(h("div", { class: "error" }, e.message || String(e)));
+      go.disabled = false;
+    }
+  });
+
+  const list = h("div", { class: "card" }, h("h2", {}, "Jobs"),
+    jobs.length ? h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Uploaded"), h("th", {}, "Builder"), h("th", {}, "Plan set"),
+        h("th", {}, "Sheets"), h("th", {}, "Status"))),
+      h("tbody", {}, jobs.map((j) => h("tr", { style: "cursor:pointer", onclick: () => (location.hash = `#/job/${j.id}`) },
+        h("td", {}, when(j.created_at), h("div", { class: "small muted" }, j.created_by)), h("td", {}, j.builder),
+        h("td", {}, j.plan_name), h("td", {}, j.pages), h("td", {}, statusPill(j.status))))))
+      : h("p", { class: "muted" }, "No jobs yet."));
+  main.replaceChildren(form, list);
+}
+
+// ---------- upload ----------
+export function looksLikePdf(head) {
+  const s = new TextDecoder("latin1").decode(head);
+  if (s.startsWith("PK")) throw new Error("This file is a zip archive, not a PDF. Unzip it and upload the PDF inside.");
+  if (!s.includes("%PDF-")) throw new Error("This file isn't a PDF.");
+}
+
+async function uploadPlanSet(file, builder, say) {
+  say("Checking the file…");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  looksLikePdf(bytes.slice(0, 1024));
+  let doc;
+  try {
+    doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  } catch (e) {
+    if (e?.name === "PasswordException") throw new Error("The PDF is password-protected. Upload an unlocked copy.");
+    throw new Error("The PDF couldn't be opened; it may be damaged.");
+  }
+  const pages = doc.numPages;
+  say(`Reading sheet numbers from ${pages} pages…`);
+  const guesses = await guessSheets(doc, say);
+  const rules = (await settings()).sheet_suggestions || { skip_disciplines: [] };
+  const skip = new Set((rules.skip_disciplines || []).map((d) => d.toUpperCase()));
+
+  const jobId = crypto.randomUUID();
+  const parts = await splitForUpload(bytes, pages, say);
+  const planParts = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    say(`Uploading${parts.length > 1 ? ` part ${i + 1} of ${parts.length}` : ""} (${(p.bytes.length / 1048576).toFixed(1)} MB)…`);
+    const path = `jobs/${jobId}/plan-part-${i + 1}.pdf`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([p.bytes], { type: "application/pdf" }),
+      { contentType: "application/pdf", upsert: false });
+    if (error) throw new Error("Upload failed: " + error.message);
+    planParts.push({ path, first_page: p.first, last_page: p.last });
+  }
+  say("Saving the job…");
+  const { error: je } = await sb.from("jobs").insert({ id: jobId, builder, plan_name: file.name, plan_bytes: file.size,
+    plan_parts: planParts, pages });
+  if (je) throw je;
+  const rows = guesses.map((g, i) => {
+    const discipline = (g.number.match(/^[A-Z]+/) || [""])[0];
+    const suggested = !(discipline && (skip.has(discipline) || skip.has(discipline[0])));
+    return { job_id: jobId, page: i + 1, guess_number: g.number, guess_name: g.name, suggested, chosen: suggested };
+  });
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await sb.from("sheets").insert(rows.slice(i, i + 500));
+    if (error) throw error;
+  }
+  openPdf = { jobId, doc };
+  return jobId;
+}
+
+// Splits a big plan set into parts under the storage limit, by page ranges, keeping page order.
+export async function splitForUpload(bytes, pages, say) {
+  if (bytes.length <= PART_LIMIT_BYTES) return [{ bytes, first: 1, last: pages }];
+  say("The file is over 45 MB; splitting it into parts…");
+  const { PDFDocument } = window.PDFLib;
+  const src = await PDFDocument.load(bytes, { updateMetadata: false });
+  const out = [];
+  async function build(first, last) {
+    const part = await PDFDocument.create({ updateMetadata: false });
+    const idx = []; for (let p = first; p <= last; p++) idx.push(p - 1);
+    (await part.copyPages(src, idx)).forEach((pg) => part.addPage(pg));
+    const b = await part.save({ useObjectStreams: true });
+    if (b.length <= PART_LIMIT_BYTES) return out.push({ bytes: b, first, last });
+    if (first === last) throw new Error(`Page ${first} alone is over 45 MB, too big to upload. Ask for a lighter PDF.`);
+    const mid = Math.floor((first + last) / 2);
+    await build(first, mid); await build(mid + 1, last);
+  }
+  const per = Math.max(1, Math.floor(pages * (PART_LIMIT_BYTES * 0.8) / bytes.length));
+  for (let first = 1; first <= pages; first += per) await build(first, Math.min(pages, first + per - 1));
+  return out;
+}
+
+// ---------- sheet number and name guesses, from the PDF's own text (code, no Claude) ----------
+const SHEET_NO = /^[A-Z]{1,3}[-.\s]?\d{1,3}(?:\.\d{1,2})?[A-Z]?$/;
+
+export async function guessSheets(doc, say) {
+  const byPage = Array.from({ length: doc.numPages }, () => ({ number: "", name: "" }));
+  // 1. Bookmarks, when the architect made them, often read "A2.1 MAIN LEVEL FLOOR PLAN".
+  try {
+    const outline = (await doc.getOutline()) || [];
+    const flat = []; const walk = (items) => items.forEach((it) => { flat.push(it); walk(it.items || []); });
+    walk(outline);
+    for (const it of flat) {
+      let dest = it.dest;
+      if (typeof dest === "string") dest = await doc.getDestination(dest);
+      if (!Array.isArray(dest) || !dest[0]) continue;
+      const idx = typeof dest[0] === "number" ? dest[0] : await doc.getPageIndex(dest[0]);
+      const title = (it.title || "").trim().replace(/\s+/g, " ");
+      const m = title.match(/^([A-Z]{1,3}[-.]?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b[\s:\-–—]*(.*)$/);
+      if (byPage[idx] && !byPage[idx].number && m) byPage[idx] = { number: m[1], name: m[2] };
+      else if (byPage[idx] && !byPage[idx].name && !m) byPage[idx].name = title;
+    }
+  } catch (e) { console.warn("outline", e); }
+  // 2. The title block: the biggest sheet-number text near the right or bottom edge, as seen. A number drawn as
+  //    linework has no text: it stays blank, and Claude reads it in the run.
+  for (let n = 1; n <= doc.numPages; n++) {
+    if (byPage[n - 1].number) continue;
+    if (n % 10 === 1) say(`Reading sheet numbers: page ${n} of ${doc.numPages}…`);
+    try {
+      const page = await doc.getPage(n);
+      const vp = page.getViewport({ scale: 1 });
+      const text = await page.getTextContent();
+      let best = null;
+      for (const it of text.items) {
+        const s = (it.str || "").trim();
+        if (!SHEET_NO.test(s)) continue;
+        const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+        const size = Math.hypot(it.transform[2], it.transform[3]) || it.height || 0;
+        // Same rule as the old engine's sheet list: at least 18 pt, in the outer fifth on the right or bottom.
+        if (size < 18 || !(x > vp.width * 0.8 || y > vp.height * 0.8)) continue;
+        const score = size;
+        if (!best || score > best.score) best = { s, score };
+      }
+      if (best) byPage[n - 1].number = best.s.replace(/\s+/g, "");
+      page.cleanup();
+    } catch (e) { console.warn("page text", n, e); }
+  }
+  return byPage;
+}
+
+// ---------- one job ----------
+async function loadJob(id) {
+  const [j, s, r] = await Promise.all([
+    sb.from("jobs").select("*").eq("id", id).maybeSingle(),
+    sb.from("sheets").select("*").eq("job_id", id).order("page"),
+    sb.from("runs").select("*").eq("job_id", id).order("started_at", { ascending: false }).limit(1),
+  ]);
+  if (j.error || s.error || r.error) throw j.error || s.error || r.error;
+  return { job: j.data, sheets: s.data, run: r.data[0] || null };
+}
+
+async function showJob(id) {
+  const rules = (await settings()).run_rules || {};
+  let { job, sheets, run } = await loadJob(id);
+  if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
+
+  const active = ACTIVE.includes(job.status);
+  const head = h("div", { class: "card" },
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("div", {}, h("h1", {}, job.plan_name),
+        h("div", { class: "muted small" }, `${job.builder} · ${job.pages} pages · uploaded ${when(job.created_at)} by ${job.created_by}`)),
+      statusPill(job.status)),
+    resultBlock(job, run));
+
+  // Sheet picker
+  const perSheet = Number(rules.estimate_dollars_per_sheet ?? 0.03);
+  const okAt = Number(rules.estimate_ok_dollars ?? 25);
+  const estimateBox = h("div", { class: "estimate" });
+  const runBtn = h("button", { class: "primary" }, job.status === "ready" ? "Run" : "Run again");
+  const runMsg = h("div");
+  const chosenCount = () => sheets.filter((s) => s.chosen).length;
+  const paintEstimate = () => {
+    const n = chosenCount(); const est = n * perSheet;
+    estimateBox.replaceChildren(
+      h("div", {}, h("b", {}, money(est)), " estimated for ", n, " of ", sheets.length, " sheets"),
+      h("div", { class: "small muted" }, est > okAt
+        ? `Over ${money(okAt)}: you'll be asked to OK it before the run starts.`
+        : `Under ${money(okAt)}: it runs straight away. Hard cap ${money(rules.hard_cap_dollars ?? 70)}, 2 hours at most.`));
+    runBtn.disabled = active || n === 0;
+  };
+
+  const setChosen = async (pages, value) => {
+    if (active) return;
+    const q = sb.from("sheets").update({ chosen: value }).eq("job_id", id);
+    const { error } = await (pages === "all" ? q : pages === "suggested" ? q.eq("suggested", true) : q.in("page", pages));
+    if (error) return fail("Couldn't save the choice", error);
+    for (const s of sheets) if (pages === "all" || (pages === "suggested" ? s.suggested : pages.includes(s.page))) s.chosen = value;
+    paintTable(); paintEstimate();
+  };
+
+  const tbody = h("tbody");
+  const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it here."));
+  let selected = null;
+  const showResults = sheets.some((s) => s.status);
+  function paintTable() {
+    tbody.replaceChildren(...sheets.map((s) => {
+      const box = h("input", { type: "checkbox", checked: s.chosen, disabled: active,
+        onclick: (ev) => ev.stopPropagation(), onchange: (ev) => setChosen([s.page], ev.target.checked) });
+      return h("tr", { class: (s.chosen ? "" : "skip ") + (selected === s.page ? "sel" : ""), style: "cursor:pointer",
+        onclick: () => { selected = s.page; paintTable(); showPreview(job, s.page, preview); } },
+        h("td", {}, box), h("td", {}, s.page),
+        h("td", {}, s.guess_number || h("span", { class: "muted" }, "?")),
+        h("td", {}, s.guess_name),
+        h("td", { class: "small" }, s.suggested ? "read" : h("span", { class: "muted" }, "skip")),
+        showResults ? h("td", {}, [s.sheet_number, s.sheet_name].filter(Boolean).join(" ")) : null,
+        showResults ? h("td", { class: "small" }, s.status ? statusPill(s.status) : "") : null);
+    }));
+  }
+  runBtn.addEventListener("click", () => startRun(id, false, runBtn, runMsg));
+
+  const picker = h("div", { class: "card" },
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("h2", { style: "margin:0" }, "Sheets"),
+      h("div", { class: "row small" },
+        h("button", { disabled: active, onclick: () => setChosen("suggested", true) }, "Tick suggested"),
+        h("button", { disabled: active, onclick: () => setChosen("all", true) }, "Tick all"),
+        h("button", { disabled: active, onclick: () => setChosen("all", false) }, "Untick all"))),
+    h("p", { class: "small muted" }, "Sheet numbers here are read from the PDF's text before the run and may be blank or wrong; the run reads each title block. Untick the sheets to skip; they're listed as \"skipped by you\"."),
+    h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Read"), h("th", {}, "Page"), h("th", {}, "Sheet"), h("th", {}, "Name"),
+        h("th", {}, "Suggested"), showResults ? h("th", {}, "Claude read") : null, showResults ? h("th", {}, "Last run") : null)),
+      tbody)));
+
+  const side = h("div", { class: "sticky" },
+    h("div", { class: "card" }, estimateBox, h("div", { style: "margin-top:12px" }, runBtn), runMsg),
+    h("div", { class: "card" }, preview));
+  paintTable(); paintEstimate();
+  main.replaceChildren(head, h("div", { class: "split" }, picker, side));
+
+  if (active) {
+    pollTimer = setInterval(async () => {
+      try {
+        const fresh = await sb.from("jobs").select("status,progress,message").eq("id", id).maybeSingle();
+        if (fresh.error) throw fresh.error;
+        if (!ACTIVE.includes(fresh.data.status)) { clearInterval(pollTimer); route(); return; }
+        if (fresh.data.status !== job.status) { job = { ...job, ...fresh.data }; route(); return; }
+        const bar = document.querySelector(".progress div");
+        const p = fresh.data.progress;
+        if (bar && p && p.total) bar.style.width = `${(100 * p.done) / p.total}%`;
+        const m = document.getElementById("run-message");
+        if (m && p) m.textContent = `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far`;
+      } catch (e) { console.warn(e); }
+    }, 5000);
+  }
+}
+
+function resultBlock(job, run) {
+  if (job.status === "ready") return h("p", { class: "muted small" }, "Untick the sheets to skip, check the estimate, and press Run. The page can be closed while it runs.");
+  if (job.status === "queued") return h("div", {}, h("div", { class: "notice" }, "Waiting for GitHub to start the run (usually under a minute). The page can be closed."));
+  if (job.status === "running") {
+    const p = job.progress || {};
+    return h("div", {}, h("div", { class: "progress" }, h("div", { style: `width:${p.total ? (100 * p.done) / p.total : 0}%` })),
+      h("div", { id: "run-message", class: "small muted" }, p.total ? `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far` : "Starting…"));
+  }
+  const parts = [];
+  parts.push(h("p", {}, job.message || ""));
+  if (job.outputs && job.outputs.length) {
+    const btn = h("button", { class: "primary" }, "Download marked PDF");
+    btn.addEventListener("click", () => downloadMarked(job, btn));
+    parts.push(btn);
+  }
+  if (run) {
+    const tokens = (run.input_tokens || 0) + (run.output_tokens || 0) + (run.cache_read_tokens || 0) + (run.cache_write_tokens || 0);
+    parts.push(h("dl", { class: "kv", style: "margin-top:14px" },
+      h("dt", {}, "Claude cost"), h("dd", {}, `${money(run.dollars)} (cap ${money(run.cap_dollars)}${run.stopped_at_cap ? ", reached" : ""})`),
+      h("dt", {}, "Time"), h("dd", {}, run.seconds != null ? `${Math.round(run.seconds / 6) / 10} minutes` : ""),
+      h("dt", {}, "Tokens"), h("dd", {}, `${tokens.toLocaleString()} in ${run.claude_calls} Claude calls`),
+      h("dt", {}, "Run"), h("dd", {}, `${when(run.started_at)}${job.estimate_dollars != null ? ` · estimate was ${money(job.estimate_dollars)}` : ""}`)));
+  }
+  return h("div", {}, parts);
+}
+
+async function startRun(id, okOver, btn, msg) {
+  btn.disabled = true;
+  msg.replaceChildren(h("p", { class: "small muted" }, "Starting…"));
+  try {
+    const { data, error } = await sb.functions.invoke("start-run", { body: { job_id: id, ok_over_estimate: okOver } });
+    if (error) {
+      let text = error.message;
+      try { text = (await error.context.json()).error || text; } catch {}
+      throw new Error(text);
+    }
+    if (data.needs_ok) {
+      const ok = h("button", { class: "primary" }, `OK, run for about ${money(data.estimate_dollars)}`);
+      ok.addEventListener("click", () => startRun(id, true, ok, msg));
+      msg.replaceChildren(h("div", { class: "notice" },
+        `The estimate is ${money(data.estimate_dollars)}, over ${money(data.ok_threshold)}. The run still stops at ${money(data.cap_dollars)}.`),
+        ok, " ", h("button", { onclick: () => { msg.replaceChildren(); btn.disabled = false; } }, "Cancel"));
+      return;
+    }
+    toast("Run started.");
+    route();
+  } catch (e) {
+    msg.replaceChildren(h("div", { class: "error" }, e.message || String(e)));
+    btn.disabled = false;
+  }
+}
+
+// ---------- files ----------
+async function fetchParts(paths) {
+  const out = [];
+  for (const p of paths) {
+    const { data, error } = await sb.storage.from(BUCKET).download(p);
+    if (error) throw error;
+    out.push(new Uint8Array(await data.arrayBuffer()));
+  }
+  return out;
+}
+
+export async function joinPdfs(parts) {
+  if (parts.length === 1) return parts[0];
+  const { PDFDocument } = window.PDFLib;
+  const whole = await PDFDocument.create();
+  for (const b of parts) {
+    const d = await PDFDocument.load(b, { updateMetadata: false });
+    (await whole.copyPages(d, d.getPageIndices())).forEach((pg) => whole.addPage(pg));
+  }
+  return whole.save({ useObjectStreams: true });
+}
+
+async function downloadMarked(job, btn) {
+  btn.disabled = true; const label = btn.textContent; btn.textContent = "Preparing…";
+  try {
+    const bytes = await joinPdfs(await fetchParts(job.outputs));
+    const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
+      download: job.plan_name.replace(/\.pdf$/i, "") + " - marked.pdf" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { fail("Download failed", e); }
+  btn.disabled = false; btn.textContent = label;
+}
+
+async function showPreview(job, pageNo, box) {
+  box.replaceChildren(h("p", { class: "muted small" }, `Loading page ${pageNo}…`));
+  try {
+    if (openPdf.jobId !== job.id) {
+      box.replaceChildren(h("p", { class: "muted small" }, "Downloading the plan set for previews (once)…"));
+      const bytes = await joinPdfs(await fetchParts(job.plan_parts.slice().sort((a, b) => a.first_page - b.first_page).map((p) => p.path)));
+      openPdf = { jobId: job.id, doc: await pdfjs.getDocument({ data: bytes }).promise };
+    }
+    const page = await openPdf.doc.getPage(pageNo);
+    const vp0 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 900 / Math.max(vp0.width, vp0.height) });
+    const canvas = h("canvas", { width: Math.round(vp.width), height: Math.round(vp.height) });
+    await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    box.replaceChildren(h("div", { class: "small muted", style: "margin-bottom:6px" }, `Page ${pageNo}`), canvas);
+  } catch (e) { box.replaceChildren(h("div", { class: "error" }, "Preview failed: " + (e.message || e))); }
+}
+
+route();
