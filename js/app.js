@@ -1,9 +1,11 @@
-// Vision Electrical takeoff page (milestone 1: light skeleton, ADR 0047).
-// Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF.
+// Vision Electrical takeoff page (milestone 1: light skeleton, ADR 0047; milestone 3: review, js/review.js).
+// Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF, then
+// review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
+import { showReview } from "./review.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -41,6 +43,56 @@ function fail(where, error) {
   console.error(where, error);
   toast(`${where}: ${error?.message || error}`, 8000);
 }
+// Calls one of the app's Supabase functions; a refusal comes back as an Error with the function's own words.
+async function invoke(name, body) {
+  const { data, error } = await sb.functions.invoke(name, { body });
+  if (error) {
+    let text = error.message;
+    try { text = (await error.context.json()).error || text; } catch {}
+    throw new Error(text);
+  }
+  return data;
+}
+
+function reviewContext() {
+  return { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, BUCKET,
+    onLeave: (f) => leaving.push(f), reload: () => route(),
+    poll: (f) => { clearInterval(pollTimer); pollTimer = setInterval(() => f().catch(console.warn), 5000); } };
+}
+
+// A marked PDF downloaded earlier (maybe changed in another PDF program) goes back in: its markups become the job's
+// marks again and every difference is saved as a correction. The file carries its job's id inside.
+async function jobOfMarkedPdf(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  looksLikePdf(bytes.slice(0, 1024));
+  // pdf-lib, since pdf.js doesn't list the file the engine attaches (its Names tree holds the spec in place)
+  const { PDFDocument, PDFName, PDFArray, PDFDict, decodePDFRawStream } = window.PDFLib;
+  let entry = null;
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
+    const list = doc.catalog.lookupMaybe(PDFName.of("Names"), PDFDict)?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict)
+      ?.lookupMaybe(PDFName.of("Names"), PDFArray);
+    for (let i = 0; list && i + 1 < list.size(); i += 2) {
+      if (list.lookup(i).decodeText() !== "takeoff.json") continue;
+      const file = list.lookup(i + 1, PDFDict).lookup(PDFName.of("EF"), PDFDict).lookup(PDFName.of("F"));
+      entry = { content: decodePDFRawStream(file).decode() };
+    }
+  } catch (e) { console.warn("attachment", e); }
+  if (!entry) throw new Error("This isn't a marked PDF from the takeoff app (it doesn't carry the run's data).");
+  const data = JSON.parse(new TextDecoder().decode(entry.content));
+  if (!/^[0-9a-f-]{36}$/.test(data.job_id || "")) throw new Error("This marked PDF doesn't say which job it belongs to.");
+  return { jobId: data.job_id, bytes };
+}
+
+async function uploadMarked(jobId, bytes) {
+  const path = `jobs/${jobId}/uploads/${crypto.randomUUID()}.pdf`;
+  if (bytes.length > PART_LIMIT_BYTES) throw new Error("This marked PDF is over 45 MB; it can't be read back yet.");
+  const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type: "application/pdf" }),
+    { contentType: "application/pdf", upsert: false });
+  if (error) throw new Error("Upload failed: " + error.message);
+  await invoke("review-step", { job_id: jobId, step: "upload", path });
+}
+
 async function settings() {
   if (settingsCache) return settingsCache;
   const { data, error } = await sb.from("settings").select("key,value");
@@ -54,15 +106,19 @@ window.addEventListener("hashchange", route);
 sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN" || event === "SIGNED_OUT") route(); });
 document.getElementById("sign-out").addEventListener("click", async () => { await sb.auth.signOut(); location.hash = "#/"; });
 
+let leaving = [];
 async function route() {
   clearInterval(pollTimer);
+  leaving.splice(0).forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
   const { data: { session } } = await sb.auth.getSession();
   document.getElementById("nav").hidden = !session;
   if (!session) return showSignIn();
   document.getElementById("who").textContent = session.user.email;
   const m = location.hash.match(/^#\/job\/([0-9a-f-]{36})$/);
+  const r = location.hash.match(/^#\/job\/([0-9a-f-]{36})\/review(?:\/(\d+))?$/);
   try {
-    if (m) await showJob(m[1]);
+    if (r) await showReview(reviewContext(), r[1], r[2] ? Number(r[2]) : null);
+    else if (m) await showJob(m[1]);
     else await showHome();
   } catch (e) { fail("Couldn't load the page", e); }
 }
@@ -157,7 +213,25 @@ async function showHome() {
         h("td", {}, when(j.created_at), h("div", { class: "small muted" }, j.created_by)), h("td", {}, j.builder),
         h("td", {}, j.plan_name), h("td", {}, j.pages), h("td", {}, statusPill(j.status))))))
       : h("p", { class: "muted" }, "No jobs yet."));
-  main.replaceChildren(form, list);
+  const marked = h("input", { type: "file", accept: "application/pdf,.pdf" });
+  const markedMsg = h("div", { class: "small muted", style: "margin-top:8px" });
+  marked.addEventListener("change", async () => {
+    if (!marked.files[0]) return;
+    markedMsg.textContent = "Reading the file…";
+    try {
+      const { jobId, bytes } = await jobOfMarkedPdf(marked.files[0]);
+      const { data: known } = await sb.from("jobs").select("id").eq("id", jobId).maybeSingle();
+      if (!known) throw new Error("This marked PDF's job isn't in the app any more.");
+      markedMsg.textContent = "Uploading…";
+      await uploadMarked(jobId, bytes);
+      location.hash = `#/job/${jobId}/review`;
+    } catch (e) { markedMsg.replaceChildren(h("div", { class: "error" }, e.message || String(e))); }
+  });
+  const reopen = h("div", { class: "card" }, h("h2", {}, "Keep editing a marked PDF"),
+    h("p", { class: "small muted" }, "Upload a marked or edited PDF you downloaded earlier. Its marks become the job's marks again; any changes made to it in another program are saved as corrections."),
+    marked, markedMsg);
+  main.classList.remove("wide");
+  main.replaceChildren(form, list, reopen);
 }
 
 // ---------- upload ----------
@@ -357,7 +431,15 @@ async function showJob(id) {
         s.status ? h("div", { class: "small" }, statusPill(s.status)) : null);
     }));
   }
-  runBtn.addEventListener("click", () => startRun(id, false, runBtn, runMsg));
+  runBtn.addEventListener("click", () => {
+    if (job.marks_status === "ready" && !confirmAgain.shown) {
+      confirmAgain.shown = true;
+      runMsg.replaceChildren(h("div", { class: "notice" }, "Running again replaces the marks with the new run's marks. Changes already made are kept as corrections. Press Run again to go ahead."));
+      return;
+    }
+    startRun(id, false, runBtn, runMsg);
+  });
+  const confirmAgain = { shown: false };
 
   const picker = h("div", { class: "card" },
     h("div", { class: "row", style: "justify-content:space-between" },
@@ -373,8 +455,15 @@ async function showJob(id) {
     h("div", { class: "card" }, estimateBox, h("div", { style: "margin-top:12px" }, runBtn), runMsg),
     h("div", { class: "card" }, preview));
   paintTable(); paintEstimate();
+  main.classList.remove("wide");
   main.replaceChildren(head, h("div", { class: "split" }, picker, side));
 
+  if (!active && job.marks_status === "loading") {
+    pollTimer = setInterval(async () => {
+      const p = await sb.from("jobs").select("marks_status").eq("id", id).maybeSingle();
+      if (p.data && p.data.marks_status !== "loading") route();
+    }, 5000);
+  }
   if (active) {
     pollTimer = setInterval(async () => {
       try {
@@ -403,9 +492,17 @@ function resultBlock(job, run) {
   const parts = [];
   parts.push(h("p", {}, job.message || ""));
   if (job.outputs && job.outputs.length) {
-    const btn = h("button", { class: "primary" }, "Download marked PDF");
+    const review = h("a", { class: "button primary", href: `#/job/${job.id}/review` }, "Review and edit marks");
+    const btn = h("button", {}, "Download the run's marked PDF");
     btn.addEventListener("click", () => downloadMarked(job, btn));
-    parts.push(btn);
+    parts.push(h("div", { class: "row" }, review, btn));
+    if (job.edited_outputs?.length) {
+      const ed = h("button", {}, "Download the last edited PDF");
+      ed.addEventListener("click", () => downloadMarked({ ...job, outputs: job.edited_outputs }, ed, "edited"));
+      parts.at(-1).append(ed);
+    }
+    if (job.marks_status === "loading") parts.push(h("div", { class: "notice" }, "Reading marks back for editing on GitHub (about a minute)…"));
+    if (job.edit_message && job.marks_status !== "loading") parts.push(h("p", { class: "small muted" }, job.edit_message));
   }
   if (run) {
     const tokens = (run.input_tokens || 0) + (run.output_tokens || 0) + (run.cache_read_tokens || 0) + (run.cache_write_tokens || 0);
@@ -471,12 +568,12 @@ function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-async function downloadMarked(job, btn) {
+async function downloadMarked(job, btn, word = "marked") {
   btn.disabled = true; const label = btn.textContent; btn.textContent = "Preparing…";
   try {
     const bytes = await joinPdfs(await fetchParts(job.outputs));
     const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
-      download: `${job.plan_name.replace(/\.pdf$/i, "")} - marked ${localDate()}.pdf` });
+      download: `${job.plan_name.replace(/\.pdf$/i, "")} - ${word} ${localDate()}.pdf` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   } catch (e) { fail("Download failed", e); }
