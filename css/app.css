@@ -84,6 +84,7 @@ a.button.primary { background: var(--accent); color: var(--accent-ink); border-c
 .rv-marks { position: absolute; left: 0; top: 0; overflow: visible; }
 .rv-marks .mk { cursor: pointer; }
 .rv-marks .mk .shape { opacity: .75; }
+.rv-marks .mk .shape.filled { opacity: .6; }  /* filled marks 60% opaque, as in the PDF (Lee, 2026-12-19) */
 .rv-marks .mk .hit { fill: transparent; stroke: none; }
 .rv-marks .mk .code { font-family: system-ui, sans-serif; font-weight: 700; pointer-events: none; }
 .rv-marks .mk.dup .shape { opacity: .35; }
