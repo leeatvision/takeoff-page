@@ -1,0 +1,622 @@
+// Review and corrections (milestone 3, ADR 0051 in the engine repo). A person sees each sheet with its marks, clicks
+// a mark to see what it is, adds, deletes, moves and changes marks (several at once with a box or shift-click), and
+// the counts update as they go. Every change is saved straight away as a mark record (takeoff.marks) and a
+// correction (takeoff.corrections) with a small picture of the spot, for the engine to learn from. Two people can
+// work on one job: each one's changes appear on the other's screen. The edited PDF is drawn on GitHub from the
+// saved marks by the same code as the run.
+//
+// Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
+// viewport at scale 1.
+
+const SHAPES = (() => {
+  const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
+    const a = ((start + (360 * i) / n) * Math.PI) / 180; return [Math.cos(a), Math.sin(a)];
+  });
+  const star = ngon(10).map(([x, y], i) => (i % 2 ? [x * 0.45, y * 0.45] : [x, y]));
+  return {
+    diamond: ngon(4), triangle: ngon(3), "triangle down": ngon(3, 90), pentagon: ngon(5), hexagon: ngon(6, 0),
+    octagon: ngon(8, 22.5), star,
+    plus: [[-.35, -1], [.35, -1], [.35, -.35], [1, -.35], [1, .35], [.35, .35], [.35, 1], [-.35, 1], [-.35, .35],
+      [-1, .35], [-1, -.35], [-.35, -.35]],
+    exclamation: [[-.3, -1], [.3, -1], [.14, .35], [-.14, .35]],
+    line: [[-1, 0], [1, 0]],
+  };
+})();
+const NS = "http://www.w3.org/2000/svg";
+const PICTURE_POINTS = 144; // a correction's picture: 2 inches of the sheet around the spot
+const rgb = (c) => {
+  const v = String(c || "0.5 0.5 0.5").split(/\s+/).map(Number);
+  return `rgb(${v.map((x) => Math.round(255 * (x || 0))).join(",")})`;
+};
+const ink = (c) => { // a darker shade for codes, like the PDF's labels
+  const v = String(c || "0.5 0.5 0.5").split(/\s+/).map(Number);
+  return `rgb(${v.map((x) => Math.round(255 * (x || 0) * 0.75)).join(",")})`;
+};
+const svg = (tag, attrs = {}) => {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, v);
+  return el;
+};
+
+// One tool's outline, centred on 0,0, as SVG (used on the sheet and in lists).
+export function toolShape(tool, size = null) {
+  const s = size ?? Number(tool?.size || 20);
+  const half = s / 2; const r = half - 0.75;
+  const colour = rgb(tool?.colour);
+  const common = { stroke: colour, "stroke-width": 1.5, fill: tool?.fill === "tinted" ? colour : "none",
+    "stroke-dasharray": tool?.line === "dashed" ? "3 2" : null };
+  const shape = tool?.shape || "circle";
+  if (shape === "circle") return svg("circle", { ...common, r });
+  if (shape === "square" || shape === "tag") return svg("rect", { ...common, x: -r, y: -r, width: 2 * r, height: 2 * r });
+  const pts = (SHAPES[shape] || SHAPES.diamond).map(([u, v]) => `${(u * r).toFixed(2)},${(v * r).toFixed(2)}`).join(" ");
+  return svg(shape === "line" ? "polyline" : "polygon", { ...common, points: pts });
+}
+
+export function toolIcon(tool, px = 18) {
+  const el = svg("svg", { width: px, height: px, viewBox: "-11 -11 22 22", class: "icon" });
+  el.append(toolShape(tool, 20));
+  return el;
+}
+
+// ---------- the review page ----------
+export async function showReview(ctx, jobId, startPage) {
+  const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke } = ctx;
+  const me = (await sb.auth.getSession()).data.session.user.email;
+  const [j, s, t] = await Promise.all([
+    sb.from("jobs").select("*").eq("id", jobId).maybeSingle(),
+    sb.from("sheets").select("page,sheet_number,sheet_name,guess_number,status").eq("job_id", jobId).order("page"),
+    sb.from("tools").select("*").eq("status", "active").order("added_at").order("subject"),
+  ]);
+  if (j.error || s.error || t.error) throw j.error || s.error || t.error;
+  let job = j.data;
+  if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
+  const tools = new Map(t.data.filter((x) => x.shape !== "Revu-made").map((x) => [x.subject, x]));
+  const toolOrder = new Map([...tools.keys()].map((k, i) => [k, i]));
+  const countable = [...tools.values()].filter((x) => x.family !== "Review");
+  const sheetRows = new Map(s.data.map((r) => [r.page, r]));
+  const label = (page) => { const r = sheetRows.get(page); return (r && (r.sheet_number || r.guess_number)) || `p${page}`; };
+
+  // Marks not loaded yet (a job finished before review existed): load them, then come back here.
+  if (job.marks_status !== "ready") return showLoading();
+
+  const marks = new Map(); // id -> row
+  {
+    let from = 0;
+    for (;;) {
+      const { data, error } = await sb.from("marks").select("*").eq("job_id", jobId).order("page").order("ref")
+        .range(from, from + 999);
+      if (error) throw error;
+      data.forEach((m) => marks.set(m.id, m));
+      if (data.length < 1000) break;
+      from += 1000;
+    }
+  }
+  const readPages = s.data.filter((r) => r.status === "read").map((r) => r.page);
+  const markPages = [...new Set([...marks.values()].map((m) => m.page))];
+  const pages = [...new Set([...readPages, ...markPages])].sort((a, b) => a - b);
+  if (!pages.length) { main.replaceChildren(h("div", { class: "card" }, "This job has no read sheets to review.")); return; }
+
+  const state = {
+    page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
+    selected: new Set(), adding: null, boxMode: false, undo: [], busy: 0,
+    view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
+  };
+
+  // ---------- layout ----------
+  const sheetSel = h("select", { class: "sheet-select" }, pages.map((p) => h("option", { value: p },
+    `${label(p)}${sheetRows.get(p)?.sheet_name ? " · " + sheetRows.get(p).sheet_name : ""} (page ${p})`)));
+  sheetSel.addEventListener("change", () => openPage(Number(sheetSel.value)));
+  const prevBtn = h("button", { title: "Previous sheet", onclick: () => stepPage(-1) }, "‹");
+  const nextBtn = h("button", { title: "Next sheet", onclick: () => stepPage(1) }, "›");
+  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool)) }, "+ Add mark");
+  const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, "Box select");
+  const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, "Undo");
+  const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, "Fit");
+  const flagBtn = h("button", { title: "Go to the next open flag", onclick: () => nextFlag() }, "Next flag");
+  const saving = h("span", { class: "small muted" });
+  const people = h("span", { class: "small muted" });
+  const dlBtn = h("button", { class: "primary" }, "Download edited PDF");
+  dlBtn.addEventListener("click", () => downloadEdited());
+  const dlMsg = h("span", { class: "small muted" });
+  const toolbar = h("div", { class: "rv-bar" },
+    h("a", { href: `#/job/${jobId}` }, "← Job"), prevBtn, sheetSel, nextBtn,
+    h("span", { class: "rv-gap" }), addBtn, boxBtn, undoBtn, fitBtn, flagBtn,
+    h("span", { class: "rv-gap" }), saving, people, dlMsg, dlBtn);
+
+  const viewer = h("div", { class: "rv-viewer", tabindex: "0" });
+  const stage = h("div", { class: "rv-stage" });
+  const detail = h("canvas", { class: "rv-detail" });
+  const layer = svg("svg", { class: "rv-marks" });
+  const band = h("div", { class: "rv-band", hidden: true });
+  const hint = h("div", { class: "rv-hint" });
+  stage.append(detail, layer);
+  viewer.append(stage, band, hint);
+
+  const selBox = h("div", { class: "card rv-card" });
+  const countBox = h("div", { class: "card rv-card" });
+  const flagBox = h("div", { class: "card rv-card" });
+  const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox);
+  main.classList.add("wide");
+  main.replaceChildren(h("div", { class: "rv" }, toolbar, h("div", { class: "rv-body" }, viewer, side)));
+
+  // ---------- drawing the sheet ----------
+  async function openPage(p) {
+    state.page = p; state.selected.clear(); sheetSel.value = String(p);
+    history.replaceState(null, "", `#/job/${jobId}/review/${p}`);
+    hint.textContent = "Loading the sheet…";
+    try {
+      const doc = await planDoc(job);
+      if (state.page !== p) return;
+      const page = await doc.getPage(p);
+      const vp = page.getViewport({ scale: 1 });
+      state.pdfPage = page; state.W = vp.width; state.H = vp.height;
+      // the whole sheet at about 4,000 pixels across; sharper close-ups are drawn on top as you zoom
+      const k = Math.min(2, 4096 / Math.max(vp.width, vp.height));
+      const base = h("canvas", { class: "rv-base", width: Math.round(vp.width * k), height: Math.round(vp.height * k) });
+      base.style.width = `${vp.width}px`; base.style.height = `${vp.height}px`;
+      await page.render({ canvas: base, canvasContext: base.getContext("2d"), viewport: page.getViewport({ scale: k }) }).promise;
+      if (state.page !== p) return;
+      stage.querySelector(".rv-base")?.remove();
+      stage.prepend(base);
+      state.base = base; state.baseScale = k;
+      stage.style.width = `${vp.width}px`; stage.style.height = `${vp.height}px`;
+      layer.setAttribute("viewBox", `0 0 ${vp.width} ${vp.height}`);
+      layer.setAttribute("width", vp.width); layer.setAttribute("height", vp.height);
+      detail.hidden = true;
+      fit(); paint();
+      hint.textContent = "";
+    } catch (e) { hint.textContent = ""; fail("Couldn't show the sheet", e); }
+  }
+  function stepPage(d) {
+    const i = pages.indexOf(state.page) + d;
+    if (i >= 0 && i < pages.length) openPage(pages[i]);
+  }
+  function fit() {
+    const r = viewer.getBoundingClientRect();
+    if (!state.W) return;
+    const s0 = Math.min(r.width / state.W, r.height / state.H) * 0.98;
+    state.view = { s: s0, tx: (r.width - state.W * s0) / 2, ty: (r.height - state.H * s0) / 2 };
+    applyView();
+  }
+  function applyView() {
+    const { s, tx, ty } = state.view;
+    stage.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    viewer.style.setProperty("--zoom", s);
+    clearTimeout(applyView.t); applyView.t = setTimeout(sharpen, 200);
+  }
+  // A sharp close-up of what's on screen when zoomed past the whole-sheet picture's detail.
+  let sharpenRun = 0;
+  async function sharpen() {
+    const { s, tx, ty } = state.view; const page = state.pdfPage;
+    const dpr = window.devicePixelRatio || 1;
+    if (!page || s * dpr <= state.baseScale * 1.05) { detail.hidden = true; return; }
+    const r = viewer.getBoundingClientRect();
+    const x0 = Math.max(0, -tx / s), y0 = Math.max(0, -ty / s);
+    const x1 = Math.min(state.W, (r.width - tx) / s), y1 = Math.min(state.H, (r.height - ty) / s);
+    if (x1 <= x0 || y1 <= y0) return;
+    const d = Math.min(s * dpr, 12);
+    const c = document.createElement("canvas");
+    c.width = Math.ceil((x1 - x0) * d); c.height = Math.ceil((y1 - y0) * d);
+    const run = ++sharpenRun;
+    try {
+      await page.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: page.getViewport({ scale: d }),
+        transform: [1, 0, 0, 1, -x0 * d, -y0 * d] }).promise;
+    } catch { return; }
+    if (run !== sharpenRun || page !== state.pdfPage) return;
+    detail.width = c.width; detail.height = c.height;
+    detail.getContext("2d").drawImage(c, 0, 0);
+    Object.assign(detail.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
+    detail.hidden = false;
+  }
+
+  const onPage = () => [...marks.values()].filter((m) => m.page === state.page && !m.deleted);
+  function paint() {
+    layer.replaceChildren();
+    for (const m of onPage()) {
+      const tool = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
+      const g = svg("g", { transform: `translate(${m.x} ${m.y})`, "data-id": m.id,
+        class: "mk" + (state.selected.has(m.id) ? " sel" : "") + (m.duplicate ? " dup" : "") + (m.kind === "flag" ? " flag" : "") });
+      const size = Number(tool?.size || 20);
+      g.append(svg("circle", { r: size / 2 + 4, class: "hit" }));
+      const shape = toolShape(tool || { shape: "diamond", colour: "1 0 0" }, size);
+      shape.setAttribute("class", "shape");
+      g.append(shape);
+      const code = m.kind === "flag" ? m.ref : (tool?.code || "?");
+      const fs = Math.max(5, size * 0.42);
+      const txt = svg("text", { x: -size / 2 - 1.5, y: fs * 0.35, "font-size": fs, "text-anchor": "end", class: "code",
+        fill: ink(tool?.colour) });
+      txt.textContent = code;
+      g.append(txt);
+      if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + 5, class: "ring" }));
+      layer.append(g);
+    }
+    paintSide();
+  }
+
+  // ---------- the side panel ----------
+  function paintSide() {
+    const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
+    if (!sel.length) {
+      selBox.replaceChildren(h("h2", {}, "Marks"), h("p", { class: "small muted" },
+        "Click a mark to see what it is. Shift-click or drag a box (Box select, or hold Shift) to pick several, then change them all to one mark or delete them. Drag a picked mark to move it. Scroll to zoom; drag the sheet to move around."));
+    } else if (sel.length === 1) {
+      const m = sel[0]; const tool = tools.get(m.tool);
+      const rows = [["Sheet", `${m.sheet || label(m.page)} (page ${m.page})`]];
+      if (m.kind === "flag") rows.push(["Flag", m.text]);
+      else {
+        if (m.legend_words) rows.push(["Legend", m.legend_words]);
+        if (m.text) rows.push(["Claude's note", m.text]);
+        if (!m.sure) rows.push(["Check", "Claude was unsure about this one"]);
+        if (m.duplicate) rows.push(["Duplicate", "The same item is counted on another sheet; not counted here"]);
+        if (m.conditions?.length) rows.push(["Conditions", m.conditions.join(", ")]);
+      }
+      rows.push(["From", m.run_tool ? (m.run_tool !== m.tool ? `the run, as ${m.run_tool}` : "the run") : `added by ${m.added_by}`]);
+      if (m.updated_by && m.updated_by !== "run") rows.push(["Last change", `${m.updated_by}, ${new Date(m.updated_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`]);
+      selBox.replaceChildren(
+        h("h2", { class: "row" }, m.kind === "flag" ? toolIcon(tools.get("Flag")) : toolIcon(tool),
+          m.kind === "flag" ? `Flag ${m.ref}` : `${m.tool}`, h("span", { class: "pill" }, m.kind === "flag" ? "" : tool?.code || "")),
+        h("dl", { class: "kv small" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+        actions(sel));
+    } else {
+      const byTool = new Map();
+      sel.forEach((m) => byTool.set(m.tool, (byTool.get(m.tool) || 0) + 1));
+      selBox.replaceChildren(h("h2", {}, `${sel.length} picked`),
+        h("ul", { class: "plain small" }, [...byTool].map(([k, n]) => h("li", { class: "row" }, toolIcon(tools.get(k), 14), `${n} × ${k}`))),
+        actions(sel));
+    }
+    paintCounts(); paintFlags();
+  }
+  function actions(sel) {
+    const marksOnly = sel.filter((m) => m.kind === "mark");
+    const flagsOnly = sel.filter((m) => m.kind === "flag");
+    return h("div", { class: "row", style: "margin-top:12px" },
+      marksOnly.length ? h("button", { class: "primary", onclick: () => pickTool(
+        marksOnly.length > 1 ? `Change ${marksOnly.length} marks to…` : "Change this mark to…", (tool) => retool(marksOnly, tool)) },
+      marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
+      marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
+      flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
+      h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear"));
+  }
+  let countScope = "sheet";
+  function paintCounts() {
+    const live = [...marks.values()].filter((m) => m.kind === "mark" && !m.deleted && !m.duplicate);
+    const here = live.filter((m) => m.page === state.page);
+    const tally = (list) => { const c = new Map(); list.forEach((m) => c.set(m.tool, (c.get(m.tool) || 0) + 1)); return c; };
+    const all = tally(live); const sheet = tally(here);
+    const names = [...(countScope === "sheet" ? sheet : all).keys()].sort((a, b) => (toolOrder.get(a) ?? 999) - (toolOrder.get(b) ?? 999));
+    const scopeBtn = h("button", { class: "link small", onclick: () => { countScope = countScope === "sheet" ? "job" : "sheet"; paintCounts(); } },
+      countScope === "sheet" ? "Show whole job" : "Show this sheet");
+    countBox.replaceChildren(
+      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, countScope === "sheet" ? `Counts on ${label(state.page)}` : "Counts, whole job"), scopeBtn),
+      h("p", { class: "small muted", style: "margin:4px 0 8px" }, countScope === "sheet" ? "Click a row to pick those marks on this sheet." : "Duplicates not counted."),
+      names.length ? h("table", { class: "counts" }, h("tbody", {}, names.map((n) => h("tr", {
+        style: countScope === "sheet" ? "cursor:pointer" : "",
+        onclick: countScope === "sheet" ? () => { state.selected = new Set(here.filter((m) => m.tool === n).map((m) => m.id)); paint(); } : null },
+      h("td", {}, toolIcon(tools.get(n), 14)), h("td", { class: "small" }, tools.get(n)?.code || ""), h("td", {}, n),
+      h("td", { class: "num" }, String(countScope === "sheet" ? sheet.get(n) : all.get(n))))))) : h("p", { class: "small muted" }, "No marks."),
+      h("p", { class: "small", style: "margin:8px 0 0" }, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), countScope === "sheet" ? " on this sheet · " : " in all · ",
+        h("b", {}, String(live.length)), " in the job"));
+  }
+  function paintFlags() {
+    const open = [...marks.values()].filter((m) => m.kind === "flag" && !m.deleted);
+    const here = open.filter((m) => m.page === state.page).sort((a, b) => a.ref.localeCompare(b.ref, undefined, { numeric: true }));
+    flagBox.replaceChildren(h("h2", {}, `Flags on ${label(state.page)} (${here.length} open, ${open.length} in the job)`),
+      here.length ? h("ul", { class: "plain flags" }, here.map((f) => h("li", {},
+        h("div", { class: "small" }, h("b", {}, f.ref), " ", f.text),
+        h("div", { class: "row small" }, h("button", { class: "link", onclick: () => showMark(f) }, "Show"),
+          h("button", { class: "link", onclick: () => remove([f]) }, "Resolve"))))) : h("p", { class: "small muted" }, "None open here."));
+  }
+  function showMark(m) {
+    const go = () => {
+      const r = viewer.getBoundingClientRect();
+      const s = Math.max(state.view.s, 1.2);
+      state.view = { s, tx: r.width / 2 - m.x * s, ty: r.height / 2 - m.y * s };
+      state.selected = new Set([m.id]); applyView(); paint();
+    };
+    if (m.page !== state.page) openPage(m.page).then(go); else go();
+  }
+  function nextFlag() {
+    const open = [...marks.values()].filter((m) => m.kind === "flag" && !m.deleted)
+      .sort((a, b) => a.page - b.page || a.ref.localeCompare(b.ref, undefined, { numeric: true }));
+    if (!open.length) return toast("No open flags.");
+    const cur = marks.get([...state.selected][0]);
+    const i = cur?.kind === "flag" ? open.findIndex((f) => f.id === cur.id) : -1;
+    const after = open.find((f, k) => k > i && (i >= 0 || f.page >= state.page)) || open[0];
+    showMark(after);
+  }
+
+  // ---------- the tool picker (add, change) ----------
+  function pickTool(title, done) {
+    const search = h("input", { type: "text", placeholder: "Type to find a mark (name or code)…" });
+    const list = h("div", { class: "picker-list" });
+    const close = () => overlay.remove();
+    const paintList = () => {
+      const q = search.value.trim().toLowerCase();
+      const hits = countable.filter((x) => !q || x.subject.toLowerCase().includes(q) || x.code.toLowerCase() === q || x.code.toLowerCase().startsWith(q) || x.family.toLowerCase().includes(q));
+      const fams = [...new Set(hits.map((x) => x.family))];
+      list.replaceChildren(...fams.map((f) => h("div", {}, h("div", { class: "fam" }, f),
+        hits.filter((x) => x.family === f).map((x) => h("button", { class: "pick", onclick: () => { close(); done(x); } },
+          toolIcon(x, 18), h("span", { class: "code" }, x.code), x.subject)))));
+      if (!hits.length) list.replaceChildren(h("p", { class: "small muted" }, "No mark by that name."));
+    };
+    search.addEventListener("input", paintList);
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+      if (e.key === "Enter") list.querySelector("button.pick")?.click();
+    });
+    const overlay = h("div", { class: "modal", onclick: (e) => { if (e.target === overlay) close(); } },
+      h("div", { class: "card modal-card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, title),
+        h("button", { class: "link", onclick: close }, "Close")), search, list));
+    document.body.append(overlay); paintList(); search.focus();
+  }
+  function setAdding(tool) {
+    state.adding = tool; state.selected.clear(); paint(); paintTools();
+  }
+  function paintTools() {
+    addBtn.classList.toggle("on", !!state.adding);
+    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 14), ` Adding ${state.adding.code} (Esc to stop)`] : ["+ Add mark"]));
+    boxBtn.classList.toggle("on", state.boxMode);
+    viewer.classList.toggle("adding", !!state.adding);
+    undoBtn.disabled = !state.undo.length;
+  }
+
+  // ---------- changes: saved at once, each one a correction ----------
+  const snap = (m) => ({ tool: m.tool, x: Number(m.x), y: Number(m.y), deleted: !!m.deleted });
+  async function commit(action, changes, { record = true } = {}) {
+    // changes: [{ mark, after: {tool?, x?, y?, deleted?}, add?: true }]
+    if (!changes.length) return;
+    const batch = crypto.randomUUID();
+    const done = [];
+    for (const c of changes) {
+      const before = c.add ? null : snap(c.mark);
+      Object.assign(c.mark, c.after, { updated_by: me, updated_at: new Date().toISOString() });
+      if (c.add) marks.set(c.mark.id, c.mark);
+      done.push({ ...c, before });
+    }
+    paint();
+    state.busy++; paintSaving();
+    try {
+      const adds = done.filter((c) => c.add).map((c) => ({ id: c.mark.id, job_id: jobId, ref: c.mark.ref, kind: c.mark.kind,
+        page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y }));
+      if (adds.length) { const { error } = await sb.from("marks").insert(adds); if (error) throw error; }
+      for (const group of groupBy(done.filter((c) => !c.add), (c) => JSON.stringify(c.after))) {
+        const { error } = await sb.from("marks").update(group[0].after).in("id", group.map((c) => c.mark.id));
+        if (error) throw error;
+      }
+      if (record) {
+        const rows = done.map((c, i) => ({ job_id: jobId, mark_id: c.mark.id, batch, action: c.action || action,
+          page: c.mark.page, sheet: c.mark.sheet || label(c.mark.page), before: c.before,
+          after: c.add || !c.after.deleted ? snap(c.mark) : null, builder: job.builder,
+          picture: `jobs/${jobId}/corrections/${batch}-${i + 1}.jpg` }));
+        const { error } = await sb.from("corrections").insert(rows);
+        if (error) throw error;
+        state.undo.push({ batch, changes: done });
+        if (state.undo.length > 100) state.undo.shift();
+        savePictures(rows, done);
+      }
+    } catch (e) {
+      fail("Couldn't save that change; reload the page to see what was saved", e);
+    } finally { state.busy--; paintSaving(); paintTools(); }
+  }
+  function paintSaving() { saving.textContent = state.busy ? "Saving…" : "All changes saved"; }
+  const groupBy = (list, key) => { const m = new Map(); list.forEach((x) => { const k = key(x); m.set(k, [...(m.get(k) || []), x]); }); return [...m.values()]; };
+
+  function addAt(x, y) {
+    const tool = state.adding;
+    const m = { id: crypto.randomUUID(), job_id: jobId, ref: `A-${crypto.randomUUID().slice(0, 8)}`, kind: "mark", page: state.page,
+      sheet: label(state.page), tool: tool.subject, x: round1(x), y: round1(y), text: "", conditions: [], duplicate: false, sure: true,
+      run_tool: null, added_by: me, deleted: false };
+    commit("add", [{ mark: m, after: {}, add: true, action: "add" }]);
+  }
+  function retool(list, tool) {
+    const changing = list.filter((m) => m.tool !== tool.subject);
+    if (!changing.length) return;
+    commit("change tool", changing.map((m) => ({ mark: m, after: { tool: tool.subject } })));
+    toast(`${changing.length} mark${changing.length > 1 ? "s" : ""} changed to ${tool.subject}.`);
+  }
+  function remove(list) {
+    commit("delete", list.map((m) => ({ mark: m, after: { deleted: true }, action: m.kind === "flag" ? "resolve flag" : "delete" })));
+    list.forEach((m) => state.selected.delete(m.id));
+    paint();
+  }
+  async function undo() {
+    const last = state.undo.pop();
+    if (!last) return;
+    const back = last.changes.map((c) => ({ mark: c.mark, after: c.add ? { deleted: true } : { tool: c.before.tool, x: c.before.x, y: c.before.y, deleted: c.before.deleted } }));
+    await commit("undo", back, { record: false });
+    const { error } = await sb.from("corrections").update({ undone_at: new Date().toISOString() }).eq("batch", last.batch);
+    if (error) fail("Couldn't mark the change undone", error);
+    toast("Undone.");
+  }
+  const round1 = (v) => Math.round(v * 10) / 10;
+
+  // A small picture of the spot (from the sheet already drawn on screen) for each correction, for learning later.
+  function savePictures(rows, done) {
+    const base = state.base; const k = state.baseScale;
+    if (!base) return;
+    rows.forEach((row, i) => {
+      const c = done[i]; const at = c.before && !c.add ? c.before : snap(c.mark);
+      if (c.mark.page !== state.page) return;
+      const side = Math.round(PICTURE_POINTS * k);
+      const cv = document.createElement("canvas"); cv.width = side; cv.height = side;
+      const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, side, side);
+      g.drawImage(base, Math.round((at.x - PICTURE_POINTS / 2) * k), Math.round((at.y - PICTURE_POINTS / 2) * k), side, side, 0, 0, side, side);
+      cv.toBlob(async (blob) => {
+        if (!blob) return;
+        const { error } = await sb.storage.from(ctx.BUCKET).upload(row.picture, blob, { contentType: "image/jpeg", upsert: false });
+        if (error) console.warn("picture", error.message);
+      }, "image/jpeg", 0.8);
+    });
+  }
+
+  // ---------- pointer: pick, move, box, pan, add ----------
+  const toSheet = (ev) => {
+    const r = viewer.getBoundingClientRect(); const { s, tx, ty } = state.view;
+    return { x: (ev.clientX - r.left - tx) / s, y: (ev.clientY - r.top - ty) / s };
+  };
+  let drag = null;
+  viewer.addEventListener("pointerdown", (ev) => {
+    if (ev.button === 2) return;
+    viewer.focus();
+    const g = ev.target.closest?.("g.mk");
+    const at = toSheet(ev);
+    const pan = ev.button === 1 || spaceDown;
+    if (pan) { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view } }; }
+    else if (state.adding) { drag = { kind: "add", x: ev.clientX, y: ev.clientY, at }; }
+    else if (g) {
+      const id = g.dataset.id;
+      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+        if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+        paint(); return;
+      }
+      if (!state.selected.has(id)) { state.selected = new Set([id]); paint(); }
+      drag = { kind: "move", x: ev.clientX, y: ev.clientY, at, start: [...state.selected].map((k) => marks.get(k)).filter(Boolean).map((m) => ({ m, x: Number(m.x), y: Number(m.y) })) };
+    } else if (ev.shiftKey || state.boxMode) { drag = { kind: "box", x: ev.clientX, y: ev.clientY, at, add: ev.shiftKey && !state.boxMode ? new Set(state.selected) : new Set(ev.shiftKey ? state.selected : []) }; }
+    else { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view }, click: true }; }
+    viewer.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  viewer.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 3) drag.moved = true;
+    if (drag.kind === "pan") {
+      state.view = { ...drag.view, tx: drag.view.tx + dx, ty: drag.view.ty + dy }; applyView();
+    } else if (drag.kind === "move" && drag.moved) {
+      const s = state.view.s;
+      for (const p of drag.start) { p.m.x = round1(p.x + dx / s); p.m.y = round1(p.y + dy / s); }
+      for (const p of drag.start) layer.querySelector(`g[data-id="${p.m.id}"]`)?.setAttribute("transform", `translate(${p.m.x} ${p.m.y})`);
+    } else if (drag.kind === "box") {
+      const r = viewer.getBoundingClientRect();
+      Object.assign(band.style, { left: `${Math.min(drag.x, ev.clientX) - r.left}px`, top: `${Math.min(drag.y, ev.clientY) - r.top}px`,
+        width: `${Math.abs(dx)}px`, height: `${Math.abs(dy)}px` });
+      band.hidden = false;
+    }
+  });
+  viewer.addEventListener("pointerup", (ev) => {
+    const d = drag; drag = null;
+    if (!d) return;
+    if (d.kind === "pan" && d.click && !d.moved && state.selected.size) { state.selected.clear(); paint(); }
+    if (d.kind === "add" && !d.moved) addAt(d.at.x, d.at.y);
+    if (d.kind === "move" && d.moved) {
+      const moved = d.start.map((p) => ({ mark: p.m, after: { x: p.m.x, y: p.m.y } }));
+      d.start.forEach((p) => { p.m.x = p.x; p.m.y = p.y; }); // commit records "before" from these
+      commit("move", moved);
+    }
+    if (d.kind === "box") {
+      band.hidden = true;
+      const b = toSheet(ev);
+      const [x0, x1] = [Math.min(d.at.x, b.x), Math.max(d.at.x, b.x)], [y0, y1] = [Math.min(d.at.y, b.y), Math.max(d.at.y, b.y)];
+      const inside = onPage().filter((m) => m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1).map((m) => m.id);
+      state.selected = new Set([...d.add, ...inside]);
+      paint();
+    }
+  });
+  viewer.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const r = viewer.getBoundingClientRect();
+    const mouseLike = ev.ctrlKey || ev.deltaMode === 1 || (Math.abs(ev.deltaY) >= 50 && ev.deltaX === 0 && Number.isInteger(ev.deltaY));
+    if (!mouseLike) { // a trackpad's two-finger scroll moves the sheet; a pinch (ctrlKey) zooms
+      state.view = { ...state.view, tx: state.view.tx - ev.deltaX, ty: state.view.ty - ev.deltaY }; applyView(); return;
+    }
+    const { s, tx, ty } = state.view;
+    const f = Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : ev.ctrlKey ? 0.01 : 0.0015));
+    const s2 = Math.min(16, Math.max(0.05, s * f));
+    const px = ev.clientX - r.left, py = ev.clientY - r.top;
+    state.view = { s: s2, tx: px - ((px - tx) * s2) / s, ty: py - ((py - ty) * s2) / s };
+    applyView();
+  }, { passive: false });
+  let spaceDown = false;
+  viewer.addEventListener("keydown", (ev) => {
+    if (ev.target !== viewer) return;
+    if (ev.key === " ") { spaceDown = true; ev.preventDefault(); }
+    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; paint(); paintTools(); }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && state.selected.size) { ev.preventDefault(); remove([...state.selected].map((k) => marks.get(k)).filter(Boolean)); }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(onPage().map((m) => m.id)); paint(); }
+    if (ev.key.toLowerCase() === "c" && !ev.ctrlKey && !ev.metaKey && state.selected.size) {
+      const list = [...state.selected].map((k) => marks.get(k)).filter((m) => m && m.kind === "mark");
+      if (list.length) pickTool(`Change ${list.length} mark${list.length > 1 ? "s" : ""} to…`, (tool) => retool(list, tool));
+    }
+    if (ev.key === "ArrowRight" && ev.altKey) stepPage(1);
+    if (ev.key === "ArrowLeft" && ev.altKey) stepPage(-1);
+  });
+  viewer.addEventListener("keyup", (ev) => { if (ev.key === " ") spaceDown = false; });
+  window.addEventListener("resize", () => { if (document.body.contains(viewer)) applyView(); });
+
+  // ---------- two people on one job: live changes and who's here ----------
+  const channel = sb.channel(`review-${jobId}`, { config: { presence: { key: me } } });
+  let heard = 0, heardTimer = null;
+  channel.on("postgres_changes", { event: "*", schema: "takeoff", table: "marks", filter: `job_id=eq.${jobId}` }, (msg) => {
+    const row = msg.new;
+    if (!row?.id) return;
+    const had = marks.get(row.id);
+    if (had && had.updated_at === row.updated_at && had.tool === row.tool && Number(had.x) === Number(row.x) && Number(had.y) === Number(row.y) && had.deleted === row.deleted) return;
+    if (drag?.kind === "move" && drag.start.some((p) => p.m.id === row.id)) return;
+    if (had) Object.assign(had, row); else marks.set(row.id, row);
+    if (row.updated_by !== me && row.updated_by !== "run") {
+      heard++; clearTimeout(heardTimer);
+      heardTimer = setTimeout(() => { toast(`${row.updated_by} changed ${heard} mark${heard > 1 ? "s" : ""}.`); heard = 0; }, 800);
+    }
+    if (row.page === state.page) paint(); else paintSide();
+  });
+  channel.on("presence", { event: "sync" }, () => {
+    const others = Object.keys(channel.presenceState()).filter((k) => k !== me);
+    people.textContent = others.length ? `Also here: ${others.join(", ")}` : "";
+  });
+  channel.subscribe((status) => { if (status === "SUBSCRIBED") channel.track({ at: Date.now() }); });
+  ctx.onLeave(() => { sb.removeChannel(channel); main.classList.remove("wide"); });
+
+  // ---------- the edited PDF ----------
+  async function downloadEdited() {
+    dlBtn.disabled = true;
+    try {
+      const fresh = await sb.from("jobs").select("edit_status,edited_at,edited_outputs,edit_message").eq("id", jobId).maybeSingle();
+      if (fresh.error) throw fresh.error;
+      job = { ...job, ...fresh.data };
+      const last = [...marks.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
+      const upToDate = job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
+      if (!upToDate) {
+        if (!["queued", "drawing"].includes(job.edit_status)) await invoke("review-step", { job_id: jobId, step: "redraw" });
+        dlMsg.textContent = "Drawing the edited PDF on GitHub (about a minute)…";
+        for (let i = 0; i < 90; i++) {
+          await new Promise((r) => setTimeout(r, 4000));
+          const p = await sb.from("jobs").select("edit_status,edited_at,edited_outputs,edit_message").eq("id", jobId).maybeSingle();
+          if (p.error) throw p.error;
+          job = { ...job, ...p.data };
+          if (job.edit_status === "failed") throw new Error(job.edit_message || "The edited PDF couldn't be drawn.");
+          if (job.edit_status === "ready" && job.edited_at && new Date(job.edited_at) >= new Date(last)) break;
+        }
+        if (job.edit_status !== "ready") throw new Error("It's taking longer than usual; try the button again in a minute.");
+      }
+      dlMsg.textContent = "Downloading…";
+      const bytes = await joinPdfs(await fetchParts(job.edited_outputs));
+      const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
+        download: `${job.plan_name.replace(/\.pdf$/i, "")} - edited ${localDate()}.pdf` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      dlMsg.textContent = "";
+    } catch (e) { dlMsg.textContent = ""; fail("Edited PDF", e); }
+    dlBtn.disabled = false;
+  }
+
+  paintTools(); paintSaving();
+  await openPage(state.page);
+
+  // ---------- marks not loaded yet ----------
+  async function showLoading() {
+    const msg = h("p", {}, job.marks_status === "failed" ? `Loading the marks failed: ${job.edit_message || ""}` : job.marks_status === "loading"
+      ? "Loading this job's marks for editing on GitHub (about a minute)…" : "This job's marks aren't loaded for editing yet.");
+    const go = h("button", { class: "primary", hidden: job.marks_status === "loading" }, "Load marks for editing");
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      try { await invoke("review-step", { job_id: jobId, step: "load" }); ctx.reload(); } catch (e) { fail("Couldn't start loading", e); go.disabled = false; }
+    });
+    main.replaceChildren(h("div", { class: "card" }, h("h1", {}, job.plan_name), msg, go,
+      h("p", {}, h("a", { href: `#/job/${jobId}` }, "← Back to the job"))));
+    if (job.marks_status === "loading") ctx.poll(async () => {
+      const p = await sb.from("jobs").select("marks_status").eq("id", jobId).maybeSingle();
+      if (p.data && p.data.marks_status !== "loading") ctx.reload();
+    });
+  }
+}
