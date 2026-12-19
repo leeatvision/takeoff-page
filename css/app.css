@@ -105,7 +105,7 @@ ul.flags li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 svg.icon { flex: none; vertical-align: middle; }
 .modal { position: fixed; inset: 0; background: rgba(20,24,32,.45); display: flex; align-items: flex-start; justify-content: center;
   padding-top: 8vh; z-index: 10; }
-.modal-card { width: min(560px, 94vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; }
+.modal-card { width: min(560px, 94vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
 .modal-card input { max-width: none; }
 .picker-list { overflow: auto; }
 .picker-list .fam { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin: 10px 0 4px; }
@@ -150,3 +150,5 @@ table.lib tr.off td { color: var(--grey); }
   table.lib td { padding: 10px 6px; }
 }
 table.lib td.lib-edit { text-align: right; }
+.lib-matches table.lib td { padding: 4px 6px; vertical-align: middle; }
+.lib-matches tr.dup td { background: #fdecec; }

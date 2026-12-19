@@ -80,13 +80,33 @@ export async function showLibrary(ctx) {
       if (tools.some((x) => x !== t && x.subject.toLowerCase() === n.subject.toLowerCase())) out.push(`"${n.subject}" is already in the library.`);
       const sameCode = tools.find((x) => x !== t && x.code.toUpperCase() === n.code);
       if (sameCode) out.push(`The code ${n.code} is already used by ${sameCode.subject}.`);
-      const sameLook = others.find((x) => lookKey(x) === lookKey(n));
-      if (sameLook) out.push(`${sameLook.subject} already looks exactly like this. Change the shape, line, fill or colour.`);
+      // Exact duplicates are never allowed, removed marks included (old jobs still draw them) (Lee).
+      const sameLook = tools.find((x) => x !== t && lookKey(x) === lookKey(n));
+      if (sameLook) out.push(sameLook.status === "active"
+        ? `Exact duplicate: ${sameLook.subject} (${sameLook.family}) already has this shape, line, fill and colour. Change one of them.`
+        : `Exact duplicate: removed mark ${sameLook.subject} (${sameLook.family}) has this shape, line, fill and colour. Change one, or put ${sameLook.subject} back instead.`);
       if (n.size < 10 || n.size > 40) out.push("Size is between 10 and 40.");
       return out;
     };
+    // Marks that share part of this design (Lee): every library mark matching at least 4 of the 5 design parts,
+    // with the parts that match ticked, closest first.
+    const PARTS = [["family", "Family"], ["shape", "Shape"], ["colour", "Colour"], ["line", "Line"], ["fill", "Fill"]];
+    const partOf = (x, k) => k === "colour" ? toHex(x.colour) : k === "line" ? (x.line || "solid") : k === "fill" ? (x.fill || "hollow") : x[k];
+    const matches = h("div", { class: "lib-matches" });
+    const showMatches = (n) => {
+      const hits = tools.filter((x) => x !== t).map((x) => ({ x, same: PARTS.filter(([k]) => partOf(x, k) === partOf(n, k)).map(([k]) => k) }))
+        .filter((m) => m.same.length >= 4).sort((a, b) => b.same.length - a.same.length || a.x.subject.localeCompare(b.x.subject));
+      matches.replaceChildren(h("div", { class: "small", style: "font-weight:600;margin:10px 0 4px" },
+        hits.length ? `Marks with a similar design (${hits.length}): family, shape, colour, line and fill compared` : "No other mark shares 4 or more of family, shape, colour, line and fill."),
+        ...(hits.length ? [h("table", { class: "lib small" }, h("tbody", {}, hits.slice(0, 12).map(({ x, same }) => h("tr", { class: lookKey(x) === lookKey(n) ? "dup" : "" },
+          h("td", {}, toolIcon(x, 18)), h("td", {}, h("b", {}, x.code), " ", x.subject, x.status === "active" ? "" : " (removed)"),
+          h("td", {}, lookKey(x) === lookKey(n) ? h("span", { class: "pill bad" }, same.length === 5 ? "Exact duplicate" : "Exact duplicate look (other family)")
+            : `Same except the ${PARTS.filter(([k]) => !same.includes(k)).map(([, l]) => l.toLowerCase()).join(" and ")}`))))),
+          hits.length > 12 ? h("div", { class: "small muted" }, `…and ${hits.length - 12} more.`) : null].filter(Boolean) : []));
+    };
     const refresh = () => {
       const n = now();
+      showMatches(n);
       famNew.hidden = famSel.value !== "__new";
       preview.replaceChildren(toolIcon(n, 44), h("div", {}, h("b", {}, n.code || "?"), " ", n.subject || "(name)"));
       const p = problems(n);
@@ -114,7 +134,13 @@ export async function showLibrary(ctx) {
           toast(`${n.subject} saved.`);
         }
         close(); await load();
-      } catch (e) { fail("Couldn't save the mark", e); save.disabled = false; }
+      } catch (e) {
+        if (e?.code === "23505") {  // the library's own guard: someone just saved a mark with this look, name or code
+          toast("Another mark already has this look, name or code (someone may have just saved it). The list is reloaded.");
+          close(); await load(); return;
+        }
+        fail("Couldn't save the mark", e); save.disabled = false;
+      }
     });
     let sure = false;
     const remove = t && !engine ? h("button", {}, t.status === "active" ? "Remove from the library" : "Put back in the library") : null;
@@ -136,7 +162,7 @@ export async function showLibrary(ctx) {
         h("div", { class: "lib-form" }, field(engine ? "Name (the engine's own; can't change)" : "Name", name), field("Family", h("div", {}, famSel, famNew)), field("Code", code),
           field("Shape", shape), field("Line", line), field("Fill", fill), field("Colour", colour), field("Size (points)", size)),
         !isNew ? h("p", { class: "small muted" }, `Added: ${t.source || "?"}${t.updated_by ? ` · last changed by ${t.updated_by}` : ""}`) : null,
-        msg, h("div", { class: "row" }, save, remove)));
+        matches, msg, h("div", { class: "row" }, save, remove)));
     document.body.append(overlay); refresh(); (engine ? code : name).focus();
   }
   // A new mark starts with the first look its family hasn't used, in the family's colour (as the run does).
