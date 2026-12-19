@@ -6,6 +6,7 @@
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
 import { showReview } from "./review.js";
+import { showLibrary } from "./library.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -117,7 +118,8 @@ async function route() {
   const m = location.hash.match(/^#\/job\/([0-9a-f-]{36})$/);
   const r = location.hash.match(/^#\/job\/([0-9a-f-]{36})\/review(?:\/(\d+))?$/);
   try {
-    if (r) await showReview(reviewContext(), r[1], r[2] ? Number(r[2]) : null);
+    if (location.hash === "#/library") await showLibrary(reviewContext());
+    else if (r) await showReview(reviewContext(), r[1], r[2] ? Number(r[2]) : null);
     else if (m) await showJob(m[1]);
     else await showHome();
   } catch (e) { fail("Couldn't load the page", e); }

@@ -130,3 +130,12 @@ svg.icon { flex: none; vertical-align: middle; }
   .rv-bar .sheet-select { max-width: 55vw; padding: 4px; }
   .rv-viewer { height: 72vh; }
 }
+.counts tr.off td { color: var(--grey); } .counts tr.off svg.icon { opacity: .35; } .counts input[type=checkbox] { margin: 0; }
+/* marks library */
+.lib-fam h2 { margin: 18px 0 6px; }
+table.lib td.code { font-weight: 700; font-size: 13px; }
+table.lib tr.off td { color: var(--grey); }
+.lib-preview { display: flex; gap: 12px; align-items: center; padding: 8px; background: #f7f8fa; border-radius: 6px; }
+.lib-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.lib-form input[type=color] { width: 60px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
+.lib-form select, .lib-form input { max-width: none; }

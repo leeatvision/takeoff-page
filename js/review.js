@@ -65,14 +65,14 @@ export async function showReview(ctx, jobId, startPage) {
   const [j, s, t] = await Promise.all([
     sb.from("jobs").select("*").eq("id", jobId).maybeSingle(),
     sb.from("sheets").select("page,sheet_number,sheet_name,guess_number,status").eq("job_id", jobId).order("page"),
-    sb.from("tools").select("*").eq("status", "active").order("added_at").order("subject"),
+    sb.from("tools").select("*").order("added_at").order("subject"), // removed ones too: old marks keep their look
   ]);
   if (j.error || s.error || t.error) throw j.error || s.error || t.error;
   let job = j.data;
   if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
   const tools = new Map(t.data.filter((x) => x.shape !== "Revu-made").map((x) => [x.subject, x]));
   const toolOrder = new Map([...tools.keys()].map((k, i) => [k, i]));
-  const countable = [...tools.values()].filter((x) => x.family !== "Review");
+  const countable = [...tools.values()].filter((x) => x.family !== "Review" && x.status === "active");
   const sheetRows = new Map(s.data.map((r) => [r.page, r]));
   const label = (page) => { const r = sheetRows.get(page); return (r && (r.sheet_number || r.guess_number)) || `p${page}`; };
 
@@ -220,9 +220,9 @@ export async function showReview(ctx, jobId, startPage) {
     if (state.filter) for (const id of [...state.selected]) if (!state.filter.has(kindOf(marks.get(id) || {}))) state.selected.delete(id);
     filterBar.hidden = !state.filter;
     if (state.filter) {
-      const names = [...state.filter];
-      filterBar.replaceChildren(h("span", { class: "small" }, "Showing only: " +
-        names.map((n) => (n === "Flag" ? "flags" : n)).join(", ")),
+      const names = [...state.filter].filter((n) => n !== "(none)");
+      filterBar.replaceChildren(h("span", { class: "small" }, (!names.length ? "All marks hidden" : names.length > 3 ? `Showing ${names.length} of ${allKinds().size} kinds of marks`
+          : "Showing only: " + names.map((n) => (n === "Flag" ? "flags" : n)).join(", "))),
         " ", h("button", { onclick: () => setFilter(null) }, "Show all"));
     }
     paint();
@@ -297,23 +297,44 @@ export async function showReview(ctx, jobId, startPage) {
       h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear"));
   }
   let countScope = "sheet";
+  // The marks list: each kind's symbol, code, name and count, with a tick box to show or hide it on the sheets.
+  const allKinds = () => new Set([...marks.values()].filter((m) => !m.deleted).map(kindOf));
+  const isShown = (kind) => !state.filter || state.filter.has(kind);
+  function toggleKind(kind, on) {
+    const every = allKinds();
+    const next = new Set(state.filter || every);
+    if (on) next.add(kind); else next.delete(kind);
+    setFilter([...every].every((k) => next.has(k)) ? null : (next.size ? next : new Set(["(none)"])));
+  }
   function paintCounts() {
-    const live = [...marks.values()].filter((m) => m.kind === "mark" && !m.deleted && !m.duplicate);
+    const present = [...marks.values()].filter((m) => !m.deleted);
+    const live = present.filter((m) => m.kind === "mark" && !m.duplicate);
     const here = live.filter((m) => m.page === state.page);
     const tally = (list) => { const c = new Map(); list.forEach((m) => c.set(m.tool, (c.get(m.tool) || 0) + 1)); return c; };
     const all = tally(live); const sheet = tally(here);
-    const names = [...(countScope === "sheet" ? sheet : all).keys()].sort((a, b) => (toolOrder.get(a) ?? 999) - (toolOrder.get(b) ?? 999));
+    const scope = countScope === "sheet" ? present.filter((m) => m.page === state.page) : present;
+    const names = [...new Set(scope.filter((m) => m.kind === "mark").map((m) => m.tool))]
+      .sort((a, b) => (toolOrder.get(a) ?? 999) - (toolOrder.get(b) ?? 999));
+    const flagsIn = scope.filter((m) => m.kind === "flag").length;
     const scopeBtn = h("button", { class: "link small", onclick: () => { countScope = countScope === "sheet" ? "job" : "sheet"; paintCounts(); } },
       countScope === "sheet" ? "Show whole job" : "Show this sheet");
+    const tick = (kind) => h("input", { type: "checkbox", checked: isShown(kind), title: "Show these marks on the sheets",
+      onclick: (ev) => ev.stopPropagation(), onchange: (ev) => toggleKind(kind, ev.target.checked) });
+    const pickRow = (n) => (countScope === "sheet" && isShown(n)
+      ? () => { state.selected = new Set(here.filter((m) => m.tool === n).map((m) => m.id)); paint(); } : null);
+    const rows = names.map((n) => h("tr", { class: isShown(n) ? "" : "off", style: pickRow(n) ? "cursor:pointer" : "", onclick: pickRow(n) },
+      h("td", {}, tick(n)), h("td", {}, toolIcon(tools.get(n), 14)), h("td", { class: "small" }, tools.get(n)?.code || ""), h("td", {}, n),
+      h("td", { class: "num" }, String((countScope === "sheet" ? sheet.get(n) : all.get(n)) || 0))));
+    if (flagsIn) rows.push(h("tr", { class: isShown("Flag") ? "" : "off" }, h("td", {}, tick("Flag")), h("td", {}, toolIcon(tools.get("Flag"), 14)),
+      h("td", { class: "small" }, ""), h("td", {}, "Flags (open)"), h("td", { class: "num" }, String(flagsIn))));
     countBox.replaceChildren(
-      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, countScope === "sheet" ? `Counts on ${label(state.page)}` : "Counts, whole job"), scopeBtn),
-      h("p", { class: "small muted", style: "margin:4px 0 8px" }, countScope === "sheet" ? "Click a row to pick those marks on this sheet." : "Duplicates not counted."),
-      names.length ? h("table", { class: "counts" }, h("tbody", {}, names.map((n) => h("tr", {
-        style: countScope === "sheet" ? "cursor:pointer" : "",
-        onclick: countScope === "sheet" ? () => { state.selected = new Set(here.filter((m) => m.tool === n).map((m) => m.id)); paint(); } : null },
-      h("td", {}, toolIcon(tools.get(n), 14)), h("td", { class: "small" }, tools.get(n)?.code || ""), h("td", {}, n),
-      h("td", { class: "num" }, String(countScope === "sheet" ? sheet.get(n) : all.get(n))))))) : h("p", { class: "small muted" }, "No marks."),
-      h("p", { class: "small", style: "margin:8px 0 0" }, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), countScope === "sheet" ? " on this sheet · " : " in all · ",
+      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, countScope === "sheet" ? `Marks on ${label(state.page)}` : "Marks, whole job"), scopeBtn),
+      h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tick the marks to show on the sheets. ",
+        countScope === "sheet" ? "Click a row to pick those marks." : "Duplicates not counted."),
+      h("div", { class: "row small", style: "margin-bottom:6px" }, h("button", { class: "link", onclick: () => setFilter(null) }, "Show all"),
+        h("button", { class: "link", onclick: () => setFilter(new Set(["(none)"])) }, "Hide all")),
+      rows.length ? h("table", { class: "counts" }, h("tbody", {}, rows)) : h("p", { class: "small muted" }, "No marks."),
+      h("p", { class: "small", style: "margin:8px 0 0" }, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), countScope === "sheet" ? " counted on this sheet · " : " counted in all · ",
         h("b", {}, String(live.length)), " in the job"));
   }
   function paintFlags() {
