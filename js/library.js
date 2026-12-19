@@ -42,12 +42,12 @@ export async function showLibrary(ctx) {
       (!q || t.subject.toLowerCase().includes(q) || t.code.toLowerCase().startsWith(q) || t.family.toLowerCase().includes(q)));
     const fams = [...new Set(hits.map((t) => t.family))];
     list.replaceChildren(...(fams.length ? fams.map((f) => h("div", { class: "lib-fam" }, h("h2", {}, f),
-      h("table", { class: "lib" }, h("thead", {}, h("tr", {}, ["", "Code", "Name", "Look", "Size", "Added", ""].map((x) => h("th", {}, x)))),
+      h("table", { class: "lib" }, h("thead", {}, h("tr", {}, ["", "Code", "Name", "Look", "Size", "Added", ""].map((x, i) => h("th", { class: i >= 3 && i <= 5 ? "wide-only" : "" }, x)))),
         h("tbody", {}, hits.filter((t) => t.family === f).map((t) => h("tr", { class: t.status === "active" ? "" : "off", style: "cursor:pointer", onclick: () => edit(t) },
           h("td", {}, toolIcon(t, 22)), h("td", { class: "code" }, t.code), h("td", {}, t.subject, t.status === "active" ? "" : h("span", { class: "pill", style: "margin-left:8px" }, "removed")),
-          h("td", { class: "small muted" }, `${t.shape}, ${t.line || "solid"}, ${t.fill || "hollow"}`),
-          h("td", { class: "small" }, String(t.size)), h("td", { class: "small muted" }, t.source || ""),
-          h("td", {}, h("button", { class: "link small" }, "Edit")))))))) : [h("p", { class: "muted" }, "No marks match.")]));
+          h("td", { class: "small muted wide-only" }, `${t.shape}, ${t.line || "solid"}, ${t.fill || "hollow"}`),
+          h("td", { class: "small wide-only" }, String(t.size)), h("td", { class: "small muted wide-only" }, t.source || ""),
+          h("td", { class: "lib-edit" }, h("button", { class: "small" }, "Edit")))))))) : [h("p", { class: "muted" }, "No marks match.")]));
   }
 
   // The add / edit form, with a live preview and the library's two rules checked before saving.

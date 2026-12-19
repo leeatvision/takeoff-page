@@ -332,7 +332,8 @@ export async function showReview(ctx, jobId, startPage) {
       h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tick the marks to show on the sheets. ",
         countScope === "sheet" ? "Click a row to pick those marks." : "Duplicates not counted."),
       h("div", { class: "row small", style: "margin-bottom:6px" }, h("button", { class: "link", onclick: () => setFilter(null) }, "Show all"),
-        h("button", { class: "link", onclick: () => setFilter(new Set(["(none)"])) }, "Hide all")),
+        h("button", { class: "link", onclick: () => setFilter(new Set(["(none)"])) }, "Hide all"),
+        h("a", { href: "#/library", style: "margin-left:auto" }, "Add or edit marks in the library")),
       rows.length ? h("table", { class: "counts" }, h("tbody", {}, rows)) : h("p", { class: "small muted" }, "No marks."),
       h("p", { class: "small", style: "margin:8px 0 0" }, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), countScope === "sheet" ? " counted on this sheet · " : " counted in all · ",
         h("b", {}, String(live.length)), " in the job"));
