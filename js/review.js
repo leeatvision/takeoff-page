@@ -237,7 +237,7 @@ export async function showReview(ctx, jobId, startPage) {
       if (m.kind === "flag" && state.selected.has(m.id)) g.append(svg("circle", { r: size * 2.5, class: "glow" }));
       g.append(svg("circle", { r: size / 2 + 4, class: "hit" }));
       const shape = toolShape(tool || { shape: "diamond", colour: "1 0 0" }, size);
-      shape.setAttribute("class", "shape");
+      shape.setAttribute("class", tool?.fill === "tinted" ? "shape filled" : "shape");
       g.append(shape);
       const code = m.kind === "flag" ? m.ref : (tool?.code || "?");
       const fs = Math.max(5, size * 0.42);
