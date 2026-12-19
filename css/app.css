@@ -113,3 +113,20 @@ svg.icon { flex: none; vertical-align: middle; }
   padding: 6px 8px; background: none; }
 .picker-list .pick:hover, .picker-list .pick:focus { background: #f0f3f7; }
 .picker-list .pick .code { width: 44px; font-weight: 700; font-size: 12px; color: var(--muted); }
+.rv-marks .mk .glow { pointer-events: none; fill: rgba(255, 214, 0, .35); stroke: rgba(230, 170, 0, .8); stroke-width: calc(1.5px / var(--zoom, 1)); }
+.rv-filter { display: inline-flex; gap: 6px; align-items: center; background: #fff7d6; border: 1px solid #e8cf6a; border-radius: 6px; padding: 3px 8px; }
+.rv-filter button { padding: 3px 8px; }
+@media (max-width: 900px) {
+  .rv { height: auto; }
+  .rv-body { grid-template-columns: 1fr; }
+  .rv-viewer { height: 70vh; }
+  .rv-side { border-left: none; border-top: 1px solid var(--line); }
+  .rv-bar .rv-gap { display: none; }
+}
+.rv-filter[hidden] { display: none; }
+@media (max-width: 900px) {
+  .rv-bar { gap: 4px; padding: 6px; font-size: 13px; }
+  .rv-bar button { padding: 4px 7px; }
+  .rv-bar .sheet-select { max-width: 55vw; padding: 4px; }
+  .rv-viewer { height: 72vh; }
+}

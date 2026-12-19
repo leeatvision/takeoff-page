@@ -98,7 +98,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   const state = {
     page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
-    selected: new Set(), adding: null, boxMode: false, undo: [], busy: 0,
+    selected: new Set(), adding: null, filter: null, boxMode: false, undo: [], busy: 0,
     view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
   };
 
@@ -112,7 +112,9 @@ export async function showReview(ctx, jobId, startPage) {
   const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, "Box select");
   const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, "Undo");
   const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, "Fit");
-  const flagBtn = h("button", { title: "Go to the next open flag", onclick: () => nextFlag() }, "Next flag");
+  const prevFlagBtn = h("button", { title: "Go to the previous open flag", onclick: () => nextFlag(-1) }, "‹ Flag");
+  const flagBtn = h("button", { title: "Go to the next open flag", onclick: () => nextFlag(1) }, "Flag ›");
+  const filterBar = h("span", { class: "rv-filter", hidden: true });
   const saving = h("span", { class: "small muted" });
   const people = h("span", { class: "small muted" });
   const dlBtn = h("button", { class: "primary" }, "Download edited PDF");
@@ -120,7 +122,7 @@ export async function showReview(ctx, jobId, startPage) {
   const dlMsg = h("span", { class: "small muted" });
   const toolbar = h("div", { class: "rv-bar" },
     h("a", { href: `#/job/${jobId}` }, "← Job"), prevBtn, sheetSel, nextBtn,
-    h("span", { class: "rv-gap" }), addBtn, boxBtn, undoBtn, fitBtn, flagBtn,
+    h("span", { class: "rv-gap" }), addBtn, boxBtn, undoBtn, fitBtn, prevFlagBtn, flagBtn, filterBar,
     h("span", { class: "rv-gap" }), saving, people, dlMsg, dlBtn);
 
   const viewer = h("div", { class: "rv-viewer", tabindex: "0" });
@@ -210,13 +212,29 @@ export async function showReview(ctx, jobId, startPage) {
   }
 
   const onPage = () => [...marks.values()].filter((m) => m.page === state.page && !m.deleted);
+  const kindOf = (m) => (m.kind === "flag" ? "Flag" : m.tool);
+  const shown = () => onPage().filter((m) => !state.filter || state.filter.has(kindOf(m)));
+  // "Show only these kinds": the sheet shows only marks of the picked marks' kinds until "Show all" (Lee).
+  function setFilter(kinds) {
+    state.filter = kinds && kinds.size ? kinds : null;
+    if (state.filter) for (const id of [...state.selected]) if (!state.filter.has(kindOf(marks.get(id) || {}))) state.selected.delete(id);
+    filterBar.hidden = !state.filter;
+    if (state.filter) {
+      const names = [...state.filter];
+      filterBar.replaceChildren(h("span", { class: "small" }, "Showing only: " +
+        names.map((n) => (n === "Flag" ? "flags" : n)).join(", ")),
+        " ", h("button", { onclick: () => setFilter(null) }, "Show all"));
+    }
+    paint();
+  }
   function paint() {
     layer.replaceChildren();
-    for (const m of onPage()) {
+    for (const m of shown()) {
       const tool = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
       const g = svg("g", { transform: `translate(${m.x} ${m.y})`, "data-id": m.id,
         class: "mk" + (state.selected.has(m.id) ? " sel" : "") + (m.duplicate ? " dup" : "") + (m.kind === "flag" ? " flag" : "") });
       const size = Number(tool?.size || 20);
+      if (m.kind === "flag" && state.selected.has(m.id)) g.append(svg("circle", { r: size * 2.5, class: "glow" }));
       g.append(svg("circle", { r: size / 2 + 4, class: "hit" }));
       const shape = toolShape(tool || { shape: "diamond", colour: "1 0 0" }, size);
       shape.setAttribute("class", "shape");
@@ -275,6 +293,7 @@ export async function showReview(ctx, jobId, startPage) {
       marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
+      h("button", { title: "Hide every other kind of mark on the sheets", onclick: () => setFilter(new Set(sel.map(kindOf))) }, "Show only these kinds"),
       h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear"));
   }
   let countScope = "sheet";
@@ -307,6 +326,7 @@ export async function showReview(ctx, jobId, startPage) {
           h("button", { class: "link", onclick: () => remove([f]) }, "Resolve"))))) : h("p", { class: "small muted" }, "None open here."));
   }
   function showMark(m) {
+    if (state.filter && !state.filter.has(kindOf(m))) setFilter(null);
     const go = () => {
       const r = viewer.getBoundingClientRect();
       const s = Math.max(state.view.s, 1.2);
@@ -315,14 +335,17 @@ export async function showReview(ctx, jobId, startPage) {
     };
     if (m.page !== state.page) openPage(m.page).then(go); else go();
   }
-  function nextFlag() {
+  function nextFlag(dir = 1) {
     const open = [...marks.values()].filter((m) => m.kind === "flag" && !m.deleted)
       .sort((a, b) => a.page - b.page || a.ref.localeCompare(b.ref, undefined, { numeric: true }));
     if (!open.length) return toast("No open flags.");
     const cur = marks.get([...state.selected][0]);
     const i = cur?.kind === "flag" ? open.findIndex((f) => f.id === cur.id) : -1;
-    const after = open.find((f, k) => k > i && (i >= 0 || f.page >= state.page)) || open[0];
-    showMark(after);
+    let to;
+    if (i >= 0) to = open[(i + dir + open.length) % open.length];
+    else if (dir > 0) to = open.find((f) => f.page >= state.page) || open[0];
+    else to = [...open].reverse().find((f) => f.page <= state.page) || open[open.length - 1];
+    showMark(to);
   }
 
   // ---------- the tool picker (add, change) ----------
@@ -455,8 +478,22 @@ export async function showReview(ctx, jobId, startPage) {
     return { x: (ev.clientX - r.left - tx) / s, y: (ev.clientY - r.top - ty) / s };
   };
   let drag = null;
+  const touches = new Map(); // pointer id -> last spot, for two-finger pinch on a phone or tablet
+  const pinchStart = () => {
+    const [a, b] = [...touches.values()];
+    return { kind: "pinch", dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, view: { ...state.view } };
+  };
   viewer.addEventListener("pointerdown", (ev) => {
     if (ev.button === 2) return;
+    if (ev.pointerType === "touch") {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      viewer.setPointerCapture(ev.pointerId);
+      if (touches.size >= 2) { // a second finger: zoom, and undo any move the first finger started
+        if (drag?.kind === "move") { drag.start.forEach((p) => { p.m.x = p.x; p.m.y = p.y; }); paint(); }
+        band.hidden = true;
+        drag = pinchStart(); ev.preventDefault(); return;
+      }
+    }
     viewer.focus();
     const g = ev.target.closest?.("g.mk");
     const at = toSheet(ev);
@@ -477,6 +514,18 @@ export async function showReview(ctx, jobId, startPage) {
     ev.preventDefault();
   });
   viewer.addEventListener("pointermove", (ev) => {
+    if (touches.has(ev.pointerId)) touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (drag?.kind === "pinch") {
+      if (touches.size < 2) return;
+      const [a, b] = [...touches.values()];
+      const r = viewer.getBoundingClientRect();
+      const { s, tx, ty } = drag.view;
+      const s2 = Math.min(16, Math.max(0.05, s * Math.hypot(a.x - b.x, a.y - b.y) / drag.dist));
+      const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+      const ox = drag.mx - r.left, oy = drag.my - r.top;
+      state.view = { s: s2, tx: mx - ((ox - tx) * s2) / s, ty: my - ((oy - ty) * s2) / s };
+      applyView(); return;
+    }
     if (!drag) return;
     const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
@@ -493,7 +542,14 @@ export async function showReview(ctx, jobId, startPage) {
       band.hidden = false;
     }
   });
+  const lift = (ev) => {
+    touches.delete(ev.pointerId);
+    if (drag?.kind === "pinch") { if (!touches.size) drag = null; return true; }
+    return false;
+  };
+  viewer.addEventListener("pointercancel", (ev) => { lift(ev); if (drag?.kind !== "pinch") { drag = null; band.hidden = true; } });
   viewer.addEventListener("pointerup", (ev) => {
+    if (lift(ev)) return;
     const d = drag; drag = null;
     if (!d) return;
     if (d.kind === "pan" && d.click && !d.moved && state.selected.size) { state.selected.clear(); paint(); }
@@ -507,7 +563,7 @@ export async function showReview(ctx, jobId, startPage) {
       band.hidden = true;
       const b = toSheet(ev);
       const [x0, x1] = [Math.min(d.at.x, b.x), Math.max(d.at.x, b.x)], [y0, y1] = [Math.min(d.at.y, b.y), Math.max(d.at.y, b.y)];
-      const inside = onPage().filter((m) => m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1).map((m) => m.id);
+      const inside = shown().filter((m) => m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1).map((m) => m.id);
       state.selected = new Set([...d.add, ...inside]);
       paint();
     }
@@ -533,7 +589,7 @@ export async function showReview(ctx, jobId, startPage) {
     if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; paint(); paintTools(); }
     if ((ev.key === "Delete" || ev.key === "Backspace") && state.selected.size) { ev.preventDefault(); remove([...state.selected].map((k) => marks.get(k)).filter(Boolean)); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(onPage().map((m) => m.id)); paint(); }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(shown().map((m) => m.id)); paint(); }
     if (ev.key.toLowerCase() === "c" && !ev.ctrlKey && !ev.metaKey && state.selected.size) {
       const list = [...state.selected].map((k) => marks.get(k)).filter((m) => m && m.kind === "mark");
       if (list.length) pickTool(`Change ${list.length} mark${list.length > 1 ? "s" : ""} to…`, (tool) => retool(list, tool));
