@@ -14,6 +14,8 @@ const STEPS = [
   ["tile", "Close-ups (counting marks)"],
   ["equipment_match", "Equipment check"],
   ["equipment", "Equipment check"],
+  ["place_match", "Checking architectural sheets"],
+  ["place", "Checking architectural sheets"],
   ["missing", "Missing-item check"],
   ["notes", "Notes"],
 ];
