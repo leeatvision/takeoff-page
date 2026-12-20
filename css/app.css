@@ -166,3 +166,24 @@ table.log tr.off td { color: var(--grey); }
 table.log tr.off td a { color: var(--grey); text-decoration: line-through; }
 .rv-multibar .rv-stop { background: #1d2430; color: #fff; border-color: #1d2430; font-weight: 600; }
 .rv-multibar b { display: inline-flex; align-items: center; gap: 4px; }
+/* learning (milestone 4) */
+.rule-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; background: #fcfcfd; }
+.rule-card.offered { margin: 8px 0 0; background: #f3f8f4; border-color: #b9dcc6; }
+textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; resize: vertical; }
+.rule-card textarea { margin-bottom: 6px; }
+.chat-log { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; max-height: 60vh; overflow: auto; }
+.chat-msg { padding: 8px 12px; border-radius: 8px; max-width: 90%; font-size: 14px; white-space: pre-wrap; }
+.chat-msg.user { align-self: flex-end; background: #e5eefc; }
+.chat-msg.assistant { align-self: flex-start; background: #f3f4f6; }
+ul.rules li.rule-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+ul.rules li.rule-row.off, ul.rules li.rule-row.rejected { color: var(--grey); }
+ul.rules .switch { margin: 2px 0 0; }
+ul.rules .switch input { width: 20px; height: 20px; }
+.trend { display: flex; gap: 6px; align-items: flex-end; height: 120px; padding: 6px 0 0; margin-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.trend-col { flex: 0 0 34px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.trend-bar { width: 22px; background: var(--ok); border-radius: 3px 3px 0 0; }
+.trend-pct { font-size: 11px; color: var(--muted); margin-top: 2px; }
+table.scores td.num { white-space: nowrap; }
+.rv-bar .done-btn { border-color: var(--ok); color: var(--ok); font-weight: 600; }
+.review-note { margin: 0; padding: 8px 12px; background: #e3f3ea; color: #164f2f; font-size: 14px; border-bottom: 1px solid #b9dcc6; }
+.review-note[hidden] { display: none; }

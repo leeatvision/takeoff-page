@@ -123,10 +123,14 @@ export async function showReview(ctx, jobId, startPage) {
   const dlBtn = h("button", { class: "primary" }, "Download edited PDF");
   dlBtn.addEventListener("click", () => downloadEdited());
   const dlMsg = h("span", { class: "small muted" });
+  // "Done reviewing" (Lee, milestone 4): the job is scored on GitHub and Claude suggests rules from its corrections.
+  const doneBtn = h("button", { class: "done-btn", title: "The review is finished: score this job and let Claude suggest rules from its corrections" }, "Done reviewing");
+  doneBtn.addEventListener("click", () => doneReviewing());
+  const doneNote = h("p", { class: "review-note", hidden: true });
   const toolbar = h("div", { class: "rv-bar" },
     h("a", { href: `#/job/${jobId}` }, "← Job"), prevBtn, sheetSel, nextBtn,
     h("span", { class: "rv-gap" }), addBtn, multiBtn, boxBtn, undoBtn, fitBtn, prevFlagBtn, flagBtn, filterBar,
-    h("span", { class: "rv-gap" }), saving, people, dlMsg, dlBtn);
+    h("span", { class: "rv-gap" }), saving, people, dlMsg, doneBtn, dlBtn);
 
   const viewer = h("div", { class: "rv-viewer", tabindex: "0" });
   const stage = h("div", { class: "rv-stage" });
@@ -145,7 +149,7 @@ export async function showReview(ctx, jobId, startPage) {
   const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox);
   main.classList.add("wide");
   const logBox = h("div", { class: "card rv-log" });
-  main.replaceChildren(h("div", { class: "rv" }, toolbar, h("div", { class: "rv-body" }, viewer, side)), logBox);
+  main.replaceChildren(h("div", { class: "rv" }, toolbar, doneNote, h("div", { class: "rv-body" }, viewer, side)), logBox);
 
   // ---------- drawing the sheet ----------
   async function openPage(p) {
@@ -769,7 +773,37 @@ export async function showReview(ctx, jobId, startPage) {
     people.textContent = others.length ? `Also here: ${others.join(", ")}` : "";
   });
   channel.subscribe((status) => { if (status === "SUBSCRIBED") channel.track({ at: Date.now() }); });
-  ctx.onLeave(() => { sb.removeChannel(channel); main.classList.remove("wide"); });
+  let left = false;
+  ctx.onLeave(() => { left = true; sb.removeChannel(channel); main.classList.remove("wide"); });
+
+  // ---------- done reviewing: score and suggested rules ----------
+  function showReview(r) {
+    if (!r) { doneNote.hidden = true; return; }
+    const busy = ["queued", "working"].includes(r.status);
+    doneNote.replaceChildren(busy ? "Scoring this review and asking Claude for rules (about a minute)…" :
+      r.status === "failed" ? `Couldn't score this review: ${r.message || ""}` : `Reviewed ${new Date(r.done_at).toLocaleDateString()} by ${r.done_by.split("@")[0]}. ${r.message || ""} `,
+      !busy && r.status !== "failed" ? h("a", { href: "#/learning" }, r.suggested ? "See the suggested rules" : "Learning page") : "");
+    doneNote.hidden = false;
+  }
+  async function lastReview() {
+    const { data, error } = await sb.from("reviews").select("*").eq("job_id", jobId).order("id", { ascending: false }).limit(1);
+    if (error) throw error;
+    return data[0] || null;
+  }
+  async function doneReviewing() {
+    doneBtn.disabled = true;
+    try {
+      const out = await invoke("review-step", { job_id: jobId, step: "done" });
+      for (let i = 0; i < 90 && !left; i++) {
+        const r = await lastReview();
+        showReview(r);
+        if (r && r.id === out.review_id && !["queued", "working"].includes(r.status)) break;
+        await new Promise((res) => setTimeout(res, 4000));
+      }
+    } catch (e) { fail("Done reviewing", e); }
+    doneBtn.disabled = false;
+  }
+  lastReview().then(showReview).catch((e) => console.warn("review", e));
 
   // ---------- the edited PDF ----------
   async function downloadEdited() {
