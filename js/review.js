@@ -108,7 +108,7 @@ export async function showReview(ctx, jobId, startPage) {
   sheetSel.addEventListener("change", () => openPage(Number(sheetSel.value)));
   const prevBtn = h("button", { title: "Previous sheet", onclick: () => stepPage(-1) }, "‹");
   const nextBtn = h("button", { title: "Next sheet", onclick: () => stepPage(1) }, "›");
-  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool)) }, "+ Add mark");
+  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => state.adding ? stopModes() : pickTool("Add which mark?", (tool) => setAdding(tool)) }, "+ Add mark");
   const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, "Box select");
   // "Select several" (Lee, phone): each tap adds or takes away a mark, dragging still moves the sheet, and a bar on
   // the sheet offers the changes for all picked marks. Shift-click does the same on a computer.
@@ -409,23 +409,32 @@ export async function showReview(ctx, jobId, startPage) {
     paint(); paintTools();
   }
   // The bar on the sheet while picking several: how many, and what to do with them.
+  // The phone's "Esc" (Lee): leave add mode or "Select several" from the bar on the sheet or the toolbar button.
+  function stopModes() { state.adding = null; state.multi = false; state.boxMode = false; paint(); paintTools(); }
   function paintMultiBar() {
-    multiBar.hidden = !state.multi;
+    multiBar.hidden = !state.multi && !state.adding;
+    if (state.adding) {
+      multiBar.replaceChildren(h("button", { class: "rv-stop", onclick: stopModes }, "✕ Stop adding"),
+        h("b", {}, toolIcon(state.adding, 14), ` ${state.adding.code}: tap the sheet`),
+        h("button", { onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool)) }, "Other mark…"));
+      return;
+    }
     if (!state.multi) return;
     const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
     const marksOnly = sel.filter((m) => m.kind === "mark"), flagsOnly = sel.filter((m) => m.kind === "flag");
     multiBar.replaceChildren(...[
+      h("button", { class: "rv-stop", onclick: stopModes }, "✕ Done"),
       h("b", {}, sel.length ? `${sel.length} picked` : "Tap marks to pick them"),
       marksOnly.length ? h("button", { class: "primary", onclick: () => pickTool(`Change ${marksOnly.length} mark${marksOnly.length > 1 ? "s" : ""} to…`, (tool) => retool(marksOnly, tool)) },
         marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, `Delete ${marksOnly.length}`) : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, `Resolve ${flagsOnly.length}`) : null,
       sel.length ? h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear") : null,
-      h("button", { onclick: () => setMulti(false) }, "Done")].filter(Boolean));
+    ].filter(Boolean));
   }
   function paintTools() {
     addBtn.classList.toggle("on", !!state.adding);
-    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 14), ` Adding ${state.adding.code} (Esc to stop)`] : ["+ Add mark"]));
+    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 14), ` Adding ${state.adding.code} · tap to stop`] : ["+ Add mark"]));
     boxBtn.classList.toggle("on", state.boxMode);
     multiBtn.classList.toggle("on", state.multi);
     multiBtn.textContent = state.multi ? "Select several: on" : "Select several";

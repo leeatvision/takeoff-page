@@ -164,3 +164,5 @@ table.lib td.lib-edit { text-align: right; }
 table.log td, table.log th { padding: 6px 6px; vertical-align: top; }
 table.log tr.off td { color: var(--grey); }
 table.log tr.off td a { color: var(--grey); text-decoration: line-through; }
+.rv-multibar .rv-stop { background: #1d2430; color: #fff; border-color: #1d2430; font-weight: 600; }
+.rv-multibar b { display: inline-flex; align-items: center; gap: 4px; }
