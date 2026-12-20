@@ -12,3 +12,6 @@ in a private repo. Never put a plan set, a builder's document or a key in this r
   page doesn't depend on a CDN.
 
 Design and decisions: ADRs 0047, 0048 and 0051 in the private engine repo.
+
+## Releasing a change
+Run `sh scripts/new-version.sh` before merging a page change. It stamps a new version on the page files so phones load the new code right away (the page also checks `version.json` and reloads itself when a newer version is live).
