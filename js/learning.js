@@ -7,7 +7,8 @@
 // - Scores: each reviewed job's score (marks the run got right) and the trend over jobs.
 // The fixed bid rules aren't here: no rule can override them.
 
-import { ruleChat, suggestions } from "./teach.js?v=20261220161440";
+import { COMPANY_SHORT } from "./config.js?v=20261220162216";
+import { ruleChat, suggestions } from "./teach.js?v=20261220162216";
 
 export async function showLearning(ctx) {
   const { sb, h, toast, fail, main, invoke } = ctx;
@@ -28,7 +29,7 @@ export async function showLearning(ctx) {
 
   main.replaceChildren(
     h("div", { class: "card" }, h("h1", {}, "Learning"),
-      h("p", { class: "small muted" }, "Every run is given the rules switched on below and the corrections people made on earlier jobs. Press Done reviewing on a job when its review is finished: the job is scored and Claude suggests rules from its corrections. A suggestion does nothing until someone accepts it. Vision's fixed bid rules always come first; no rule here can change them."),
+      h("p", { class: "small muted" }, "Every run is given the rules switched on below and the corrections people made on earlier jobs. Press Done reviewing on a job when its review is finished: the job is scored and Claude suggests rules from its corrections. A suggestion does nothing until someone accepts it. " + (COMPANY_SHORT ? `${COMPANY_SHORT}'s fixed bid rules` : "The fixed bid rules") + " always come first; no rule here can change them."),
       costLine),
     h("div", { class: "card" }, suggestedBox),
     h("div", { class: "card" }, h("h2", {}, "Rule chat"), chatBox),

@@ -1,14 +1,14 @@
-// Vision Electrical takeoff page (milestone 1: light skeleton, ADR 0047; milestone 3: review, js/review.js;
+// Takeoff page (milestone 1: light skeleton, ADR 0047; milestone 3: review, js/review.js;
 // milestone 4: learning, js/learning.js).
 // Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF, then
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220161440";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220162216";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220161440";
-import { showLibrary } from "./library.js?v=20261220161440";
-import { showLearning } from "./learning.js?v=20261220161440";
+import { showReview } from "./review.js?v=20261220162216";
+import { showLibrary } from "./library.js?v=20261220162216";
+import { showLearning } from "./learning.js?v=20261220162216";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -149,7 +149,7 @@ async function route() {
 
 // ---------- sign in ----------
 function showSignIn() {
-  // The same email and 6-digit PIN as Vision's other app: its existing sign-in function (pin-auth) checks the PIN
+  // The same email and 6-digit PIN as the planning app: its existing sign-in function (pin-auth) checks the PIN
   // and hands back a session. Nobody has a separate password, and no email is sent. Takeoff jobs stay visible
   // only to the people on takeoff.allowed_emails.
   const email = h("input", { type: "email", autocomplete: "username", required: true });
@@ -159,7 +159,7 @@ function showSignIn() {
   const go = h("button", { class: "primary", type: "submit" }, "Sign in");
   const form = h("form", { class: "card", style: "max-width:460px;margin:40px auto" },
     h("h1", {}, "Sign in"),
-    h("p", { class: "muted small" }, "Use your email and the same 6-digit PIN as Vision's other app. Only listed people can use the takeoff app."),
+    h("p", { class: "muted small" }, `Use your email and the same 6-digit PIN as ${COMPANY_SHORT ? COMPANY_SHORT + "'s" : "the"} planning app. Only listed people can use the takeoff app.`),
     h("label", {}, "Email"), email, h("label", {}, "6-digit PIN"), pin,
     h("div", { style: "margin-top:16px" }, go), msg);
   form.addEventListener("submit", async (ev) => {

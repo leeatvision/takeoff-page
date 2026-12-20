@@ -7,7 +7,9 @@
 body { margin: 0; }
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px;
   background: #1d2430; color: #fff; }
-.brand { font-weight: 700; letter-spacing: .2px; }
+.brand { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 10px; }
+.brand img { height: 28px; width: auto; }
+[hidden] { display: none !important; }
 .brand span { font-weight: 400; opacity: .75; }
 nav { display: flex; gap: 18px; align-items: center; font-size: 14px; }
 nav a, nav .link { color: #fff; }

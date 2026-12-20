@@ -1,0 +1,3 @@
+/* Neutral look used when the private brand files aren't there (a local preview). The live site gets the company's
+   brand.css from the private brand repo instead. */
+.brand img { display: none; }
