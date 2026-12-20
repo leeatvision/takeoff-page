@@ -12,7 +12,8 @@ if (dir === "brand-default" && process.env.REQUIRE_BRAND) {
 const b = JSON.parse(readFileSync(`${dir}/brand.json`, "utf8"));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const values = {
-  APP_NAME: esc(b.appName), SHORT_NAME: esc(b.shortName || b.appName), THEME_COLOR: esc(b.themeColor), COMPANY: esc(b.company || ""), COMPANY_SHORT: esc(b.companyShort || ""),
+  APP_NAME: esc(b.appName), SHORT_NAME: esc(b.shortName || b.appName), THEME_COLOR: esc(b.themeColor), COMPANY: esc(b.company || ""),
+  HEADER_NAME: esc(b.headerName ?? b.company ?? ""), HEADER_TAG: esc(b.headerTag ?? "takeoff"), COMPANY_SHORT: esc(b.companyShort || ""),
 };
 const fill = (text) => text.replace(/%%([A-Z_]+)%%/g, (m, k) => {
   if (values[k] === undefined) throw new Error(`No brand value for ${m}`);
