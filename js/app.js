@@ -104,7 +104,12 @@ async function settings() {
 
 // ---------- routing ----------
 window.addEventListener("hashchange", route);
-sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN" || event === "SIGNED_OUT") route(); });
+// Supabase also says SIGNED_IN when a signed-in page opens or comes back to the front (phones): only a real sign-in
+// redraws the page, or the screen loads twice and the review's live channel is set up twice (Lee's first-load error).
+let showingSignedIn = false;
+sb.auth.onAuthStateChange((event) => {
+  if ((event === "SIGNED_IN" && !showingSignedIn) || event === "SIGNED_OUT") route();
+});
 document.getElementById("sign-out").addEventListener("click", async () => { await sb.auth.signOut(); location.hash = "#/"; });
 
 let leaving = [];
@@ -112,6 +117,7 @@ async function route() {
   clearInterval(pollTimer);
   leaving.splice(0).forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
   const { data: { session } } = await sb.auth.getSession();
+  showingSignedIn = !!session;
   document.getElementById("nav").hidden = !session;
   if (!session) return showSignIn();
   document.getElementById("who").textContent = session.user.email;
