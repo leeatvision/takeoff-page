@@ -7,8 +7,8 @@
 // - Scores: each reviewed job's score (marks the run got right) and the trend over jobs.
 // The fixed bid rules aren't here: no rule can override them.
 
-import { COMPANY_SHORT } from "./config.js?v=20261220162216";
-import { ruleChat, suggestions } from "./teach.js?v=20261220162216";
+import { COMPANY_SHORT } from "./config.js?v=20261220165051";
+import { ruleChat, suggestions } from "./teach.js?v=20261220165051";
 
 export async function showLearning(ctx) {
   const { sb, h, toast, fail, main, invoke } = ctx;

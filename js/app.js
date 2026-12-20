@@ -1,14 +1,15 @@
 // Takeoff page (milestone 1: light skeleton, ADR 0047; milestone 3: review, js/review.js;
-// milestone 4: learning, js/learning.js).
+// milestone 4: learning, js/learning.js; costs, js/costs.js).
 // Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF, then
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220162216";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220165051";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220162216";
-import { showLibrary } from "./library.js?v=20261220162216";
-import { showLearning } from "./learning.js?v=20261220162216";
+import { showReview } from "./review.js?v=20261220165051";
+import { showLibrary } from "./library.js?v=20261220165051";
+import { showLearning } from "./learning.js?v=20261220165051";
+import { showCosts } from "./costs.js?v=20261220165051";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -141,6 +142,7 @@ async function route() {
   try {
     if (location.hash === "#/library") await showLibrary(reviewContext());
     else if (location.hash === "#/learning") await showLearning(reviewContext());
+    else if (location.hash === "#/costs") await showCosts(reviewContext());
     else if (r) await showReview(reviewContext(), r[1], r[2] ? Number(r[2]) : null);
     else if (m) await showJob(m[1]);
     else await showHome();
