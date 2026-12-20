@@ -393,3 +393,21 @@ form.card button.primary { width: 100%; min-height: 44px; }
   .card { padding: 16px; }
   .card-flush { padding: 0; }
 }
+
+/* ---- Full-screen sheet viewer (pick-sheets screen) ---- */
+.preview-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.preview-open:hover canvas { border-color: var(--accent); }
+.sv { position: fixed; inset: 0; z-index: 1000; background: rgba(20, 22, 26, .94); display: flex; flex-direction: column; }
+.sv-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: #1a1a1a; color: #fff; }
+.sv-bar .row { gap: 6px; align-items: center; flex-wrap: nowrap; }
+.sv-bar .icon-btn { background: #2a2d33; color: #fff; border-color: #3a3e46; }
+.sv-bar .icon-btn:disabled { opacity: .35; }
+.sv-label { font-weight: 600; font-size: 14px; padding: 0 6px; white-space: nowrap; }
+.sv-pct { font-size: 13px; min-width: 44px; text-align: center; color: #cfd3da; }
+.sv-stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 12px; touch-action: none; cursor: zoom-in; }
+.sv-stage.zoomed { place-items: start; cursor: grab; }
+.sv-stage.zoomed:active { cursor: grabbing; }
+.sv-stage canvas { display: block; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.5); max-width: none; }
+button.danger { background: var(--bad); color: #fff; border-color: var(--bad); font-weight: 600; }
+button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18; }
