@@ -4,12 +4,12 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220165051";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220165727";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220165051";
-import { showLibrary } from "./library.js?v=20261220165051";
-import { showLearning } from "./learning.js?v=20261220165051";
-import { showCosts } from "./costs.js?v=20261220165051";
+import { showReview } from "./review.js?v=20261220165727";
+import { showLibrary } from "./library.js?v=20261220165727";
+import { showLearning } from "./learning.js?v=20261220165727";
+import { showCosts } from "./costs.js?v=20261220165727";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -195,13 +195,17 @@ async function showHome() {
     return;
   }
   const [{ data: builders, error: be }, { data: jobs, error: je }] = await Promise.all([
-    sb.from("builders").select("name").order("name"),
+    sb.from("builders").select("name,source,active").order("name"),
     sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status").order("created_at", { ascending: false }).limit(50),
   ]);
   if (be || je) throw be || je;
 
+  // Builders come from the folder names in a Drive folder, every 15 minutes (Lee, 2026-12-20). Until the first Drive
+  // list arrives, people can still add one here.
+  const fromDrive = builders.some((b) => b.source === "drive");
   const builderSel = h("select", {}, h("option", { value: "" }, "Pick the builder…"),
-    builders.map((b) => h("option", { value: b.name }, b.name)), h("option", { value: "__new" }, "Add a builder…"));
+    builders.filter((b) => b.active !== false).map((b) => h("option", { value: b.name }, b.name)),
+    fromDrive ? null : h("option", { value: "__new" }, "Add a builder…"));
   const newBuilder = h("input", { type: "text", placeholder: "Builder's name", hidden: true });
   builderSel.addEventListener("change", () => { newBuilder.hidden = builderSel.value !== "__new"; });
   const file = h("input", { type: "file", accept: "application/pdf,.pdf" });
@@ -210,6 +214,7 @@ async function showHome() {
   const form = h("form", { class: "card" },
     h("h2", {}, "New job"),
     h("label", {}, "Builder"), builderSel, newBuilder,
+    fromDrive ? h("div", { class: "small muted", style: "margin-top:4px" }, "Missing a builder? Add a folder for them in the builders folder on Drive; it shows here within 15 minutes.") : null,
     h("label", {}, "The whole plan set (PDF)"), file,
     h("div", { style: "margin-top:14px" }, go), status);
   form.addEventListener("submit", async (ev) => {
