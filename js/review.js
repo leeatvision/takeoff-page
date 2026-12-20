@@ -8,7 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { ruleChat, suggestions } from "./teach.js?v=20261220171323";
+import { icon } from "./icons.js?v=20261220181610";
+import { ruleChat, suggestions } from "./teach.js?v=20261220181610";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -108,31 +109,37 @@ export async function showReview(ctx, jobId, startPage) {
   const sheetSel = h("select", { class: "sheet-select" }, pages.map((p) => h("option", { value: p },
     `${label(p)}${sheetRows.get(p)?.sheet_name ? " · " + sheetRows.get(p).sheet_name : ""} (page ${p})`)));
   sheetSel.addEventListener("change", () => openPage(Number(sheetSel.value)));
-  const prevBtn = h("button", { title: "Previous sheet", onclick: () => stepPage(-1) }, "‹");
-  const nextBtn = h("button", { title: "Next sheet", onclick: () => stepPage(1) }, "›");
-  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => state.adding ? stopModes() : pickTool("Add which mark?", (tool) => setAdding(tool)) }, "+ Add mark");
-  const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, "Box select");
+  const prevBtn = h("button", { class: "icon-btn", title: "Previous sheet", "aria-label": "Previous sheet", onclick: () => stepPage(-1) }, icon("prev"));
+  const nextBtn = h("button", { class: "icon-btn", title: "Next sheet", "aria-label": "Next sheet", onclick: () => stepPage(1) }, icon("next"));
+  const tb = (name, text) => [icon(name), h("span", { class: "tb-label" }, text)];
+  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => state.adding ? stopModes() : pickTool("Add which mark?", (tool) => setAdding(tool)) }, ...tb("plus", "Add mark"));
+  const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, ...tb("box", "Box select"));
   // "Select several" (Lee, phone): each tap adds or takes away a mark, dragging still moves the sheet, and a bar on
   // the sheet offers the changes for all picked marks. Shift-click does the same on a computer.
-  const multiBtn = h("button", { title: "Tap marks to pick several, then change or delete them together", onclick: () => setMulti(!state.multi) }, "Select several");
-  const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, "Undo");
-  const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, "Fit");
-  const prevFlagBtn = h("button", { title: "Go to the previous open flag", onclick: () => nextFlag(-1) }, "‹ Flag");
-  const flagBtn = h("button", { title: "Go to the next open flag", onclick: () => nextFlag(1) }, "Flag ›");
+  const multiBtn = h("button", { title: "Tap marks to pick several, then change or delete them together", onclick: () => setMulti(!state.multi) }, ...tb("tap", "Select several"));
+  const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, ...tb("undo", "Undo"));
+  const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, ...tb("fit", "Fit"));
+  const prevFlagBtn = h("button", { class: "icon-btn", title: "Go to the previous open flag", "aria-label": "Previous flag", onclick: () => nextFlag(-1) }, icon("prev"));
+  const flagBtn = h("button", { class: "icon-btn", title: "Go to the next open flag", "aria-label": "Next flag", onclick: () => nextFlag(1) }, icon("next"));
   const filterBar = h("span", { class: "rv-filter", hidden: true });
   const saving = h("span", { class: "small muted" });
   const people = h("span", { class: "small muted" });
-  const dlBtn = h("button", { class: "primary" }, "Download edited PDF");
+  const dlBtn = h("button", { class: "primary" }, icon("download"), h("span", { class: "tb-label" }, "Download ", h("span", { class: "wide-only" }, "edited "), "PDF"));
   dlBtn.addEventListener("click", () => downloadEdited());
   const dlMsg = h("span", { class: "small muted" });
   // "Done reviewing" (Lee, milestone 4): the job is scored on GitHub and Claude suggests rules from its corrections.
-  const doneBtn = h("button", { class: "done-btn", title: "The review is finished: score this job and let Claude suggest rules from its corrections" }, "Done reviewing");
+  const doneBtn = h("button", { class: "done-btn", title: "The review is finished: score this job and let Claude suggest rules from its corrections" }, ...tb("check", "Done reviewing"));
   doneBtn.addEventListener("click", () => doneReviewing());
   const doneNote = h("p", { class: "review-note", hidden: true });
+  // Grouped toolbar (Lee, 2026-12-20: easier to read): the sheet, the editing tools, flags, then status and the two
+  // finishing actions. On phones the tools scroll sideways as icon buttons.
   const toolbar = h("div", { class: "rv-bar" },
-    h("a", { href: `#/job/${jobId}` }, "← Job"), prevBtn, sheetSel, nextBtn,
-    h("span", { class: "rv-gap" }), addBtn, multiBtn, boxBtn, undoBtn, fitBtn, prevFlagBtn, flagBtn, filterBar,
-    h("span", { class: "rv-gap" }), saving, people, dlMsg, doneBtn, dlBtn);
+    h("div", { class: "rv-group rv-nav" },
+      h("a", { class: "icon-btn", href: `#/job/${jobId}`, title: "Back to the job", "aria-label": "Back to the job" }, icon("back")),
+      h("div", { class: "seg" }, prevBtn, sheetSel, nextBtn)),
+    h("div", { class: "rv-group rv-tools" }, h("div", { class: "seg" }, addBtn, multiBtn, boxBtn), h("div", { class: "seg" }, undoBtn, fitBtn),
+      h("div", { class: "seg seg-flags" }, prevFlagBtn, h("span", { class: "seg-label" }, icon("flag", 16), h("span", { class: "tb-label" }, "Flags")), flagBtn), filterBar),
+    h("div", { class: "rv-group rv-actions" }, h("span", { class: "rv-status" }, saving, people, dlMsg), doneBtn, dlBtn));
 
   const viewer = h("div", { class: "rv-viewer", tabindex: "0" });
   const stage = h("div", { class: "rv-stage" });
@@ -151,7 +158,7 @@ export async function showReview(ctx, jobId, startPage) {
   // Teach Claude while reviewing (Lee, 2026-12-20): this job's suggested rules and the Claude chat, beside the sheet.
   const teachChat = ruleChat(ctx, me, {});
   const teachSugg = suggestions(ctx, me, { jobId });
-  const claudeBox = h("div", { class: "card rv-card" }, teachSugg.el, h("h2", {}, "Tell Claude"), teachChat.el);
+  const claudeBox = h("div", { class: "card rv-card" }, teachSugg.el, h("div", { class: "card-head" }, h("h2", {}, icon("chat", 16), "Tell Claude")), teachChat.el);
   const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox, claudeBox);
   main.classList.add("wide");
   const logBox = h("div", { class: "card rv-log" });
@@ -271,8 +278,9 @@ export async function showReview(ctx, jobId, startPage) {
   function paintSide() {
     const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
     if (!sel.length) {
-      selBox.replaceChildren(h("h2", {}, "Marks"), h("p", { class: "small muted" },
-        "Click a mark to see what it is. Shift-click or drag a box (Box select, or hold Shift) to pick several, then change them all to one mark or delete them. Drag a picked mark to move it. Scroll to zoom; drag the sheet to move around."));
+      selBox.replaceChildren(h("div", { class: "card-head" }, h("h2", {}, icon("pointer", 16), "Pick a mark")),
+        h("ul", { class: "tips small muted" }, h("li", {}, "Tap a mark to see what it is."), h("li", {}, "Select several or Box select to change many at once."),
+          h("li", {}, "Drag a picked mark to move it."), h("li", {}, "Scroll or pinch the sheet to zoom; drag to move around.")));
     } else if (sel.length === 1) {
       const m = sel[0]; const tool = tools.get(m.tool);
       const rows = [["Sheet", `${m.sheet || label(m.page)} (page ${m.page})`]];
@@ -350,24 +358,25 @@ export async function showReview(ctx, jobId, startPage) {
     if (flagsIn) rows.push(h("tr", { class: isShown("Flag") ? "" : "off" }, h("td", {}, tick("Flag")), h("td", {}, toolIcon(tools.get("Flag"), 14)),
       h("td", { class: "small" }, ""), h("td", {}, "Flags (open)"), h("td", { class: "num" }, String(flagsIn))));
     countBox.replaceChildren(
-      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, countScope === "sheet" ? `Marks on ${label(state.page)}` : "Marks, whole job"), scopeBtn),
+      h("div", { class: "card-head" }, h("h2", {}, icon("list", 16), countScope === "sheet" ? `Marks on ${label(state.page)}` : "Marks, whole job"), scopeBtn),
       h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tick the marks to show on the sheets. ",
         countScope === "sheet" ? "Click a row to pick those marks." : "Duplicates not counted."),
       h("div", { class: "row small", style: "margin-bottom:6px" }, h("button", { class: "link", onclick: () => setFilter(null) }, "Show all"),
         h("button", { class: "link", onclick: () => setFilter(new Set(["(none)"])) }, "Hide all"),
         h("a", { href: "#/library", style: "margin-left:auto" }, "Add or edit marks in the library")),
       rows.length ? h("table", { class: "counts" }, h("tbody", {}, rows)) : h("p", { class: "small muted" }, "No marks."),
-      h("p", { class: "small", style: "margin:8px 0 0" }, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), countScope === "sheet" ? " counted on this sheet · " : " counted in all · ",
-        h("b", {}, String(live.length)), " in the job"));
+      h("div", { class: "count-foot" }, h("div", {}, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), h("span", {}, countScope === "sheet" ? "on this sheet" : "counted in all")),
+        h("div", {}, h("b", {}, String(live.length)), h("span", {}, "in the job"))));
   }
   function paintFlags() {
     const open = [...marks.values()].filter((m) => m.kind === "flag" && !m.deleted);
     const here = open.filter((m) => m.page === state.page).sort((a, b) => a.ref.localeCompare(b.ref, undefined, { numeric: true }));
-    flagBox.replaceChildren(h("h2", {}, `Flags on ${label(state.page)} (${here.length} open, ${open.length} in the job)`),
-      here.length ? h("ul", { class: "plain flags" }, here.map((f) => h("li", {},
-        h("div", { class: "small" }, h("b", {}, f.ref), " ", f.text),
-        h("div", { class: "row small" }, h("button", { class: "link", onclick: () => showMark(f) }, "Show"),
-          h("button", { class: "link", onclick: () => remove([f]) }, "Resolve"))))) : h("p", { class: "small muted" }, "None open here."));
+    flagBox.replaceChildren(h("div", { class: "card-head" }, h("h2", {}, icon("flag", 16), `Flags on ${label(state.page)}`),
+        h("span", { class: "count-badge" + (here.length ? " warn" : "") }, `${here.length} open`), h("span", { class: "small muted" }, `${open.length} in the job`)),
+      here.length ? h("ul", { class: "plain flags" }, here.map((f) => h("li", { class: "flag-row" },
+        h("span", { class: "ref-badge" }, f.ref), h("div", { class: "flag-text" }, f.text),
+        h("div", { class: "flag-acts" }, h("button", { class: "btn-sm", onclick: () => showMark(f) }, icon("eye", 15), "Show"),
+          h("button", { class: "btn-sm", onclick: () => remove([f]) }, icon("check", 15), "Resolve"))))) : h("p", { class: "small muted" }, "None open here."));
   }
   function showMark(m) {
     if (state.filter && !state.filter.has(kindOf(m))) setFilter(null);
@@ -450,10 +459,10 @@ export async function showReview(ctx, jobId, startPage) {
   }
   function paintTools() {
     addBtn.classList.toggle("on", !!state.adding);
-    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 14), ` Adding ${state.adding.code} · tap to stop`] : ["+ Add mark"]));
+    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code} · stop`)] : tb("plus", "Add mark")));
     boxBtn.classList.toggle("on", state.boxMode);
     multiBtn.classList.toggle("on", state.multi);
-    multiBtn.textContent = state.multi ? "Select several: on" : "Select several";
+    multiBtn.replaceChildren(...tb("tap", state.multi ? "Select several: on" : "Select several"));
     viewer.classList.toggle("adding", !!state.adding);
     undoBtn.disabled = !state.undo.length;
   }

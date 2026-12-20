@@ -4,12 +4,13 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220171323";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220181610";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220171323";
-import { showLibrary } from "./library.js?v=20261220171323";
-import { showLearning } from "./learning.js?v=20261220171323";
-import { showCosts } from "./costs.js?v=20261220171323";
+import { icon } from "./icons.js?v=20261220181610";
+import { showReview } from "./review.js?v=20261220181610";
+import { showLibrary } from "./library.js?v=20261220181610";
+import { showLearning } from "./learning.js?v=20261220181610";
+import { showCosts } from "./costs.js?v=20261220181610";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -211,14 +212,17 @@ async function showHome() {
     fromDrive ? null : h("option", { value: "__new" }, "Add a builder…"));
   const newBuilder = h("input", { type: "text", placeholder: "Builder's name", hidden: true });
   builderSel.addEventListener("change", () => { newBuilder.hidden = builderSel.value !== "__new"; });
-  const file = h("input", { type: "file", accept: "application/pdf,.pdf" });
+  const file = h("input", { type: "file", accept: "application/pdf,.pdf", class: "drop-input" });
+  const fileName = h("span", { class: "drop-text" }, "Choose the whole plan set (PDF)");
+  file.addEventListener("change", () => { fileName.textContent = file.files[0]?.name || "Choose the whole plan set (PDF)"; });
+  const drop = h("label", { class: "drop" }, icon("upload", 22), fileName, file);
   const status = h("div", { class: "small muted", style: "margin-top:10px" });
   const go = h("button", { class: "primary", type: "submit" }, "Upload");
   const form = h("form", { class: "card" },
-    h("h2", {}, "New job"),
+    h("div", { class: "card-head" }, h("h2", {}, icon("plus", 16), "New job")),
     h("label", {}, "Builder"), builderSel, newBuilder,
     fromDrive ? h("div", { class: "small muted", style: "margin-top:4px" }, "Missing a builder? Add a folder for them in the builders folder on Drive; it shows here within 15 minutes.") : null,
-    h("label", {}, "The whole plan set (PDF)"), file,
+    h("label", {}, "Plan set"), drop,
     h("div", { style: "margin-top:14px" }, go), status);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -239,14 +243,16 @@ async function showHome() {
     }
   });
 
-  const list = h("div", { class: "card" }, h("h2", {}, "Jobs"),
-    jobs.length ? h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "Uploaded"), h("th", {}, "Builder"), h("th", {}, "Plan set"),
-        h("th", {}, "Sheets"), h("th", {}, "Status"))),
-      h("tbody", {}, jobs.map((j) => h("tr", { style: "cursor:pointer", onclick: () => (location.hash = `#/job/${j.id}`) },
-        h("td", {}, when(j.created_at), h("div", { class: "small muted" }, j.created_by)), h("td", {}, j.builder),
-        h("td", {}, j.plan_name), h("td", {}, j.pages), h("td", {}, statusPill(j.status))))))
-      : h("p", { class: "muted" }, "No jobs yet."));
+  // Jobs as a list of rows that read on a phone too (Lee, 2026-12-20): plan set, builder and date, status on the right.
+  const list = h("div", { class: "card card-flush" }, h("div", { class: "card-head pad" }, h("h2", {}, icon("file", 16), "Recent jobs"),
+      h("span", { class: "count-badge" }, String(jobs.length))),
+    jobs.length ? h("ul", { class: "job-list" }, jobs.map((j) => h("li", {},
+      h("a", { href: `#/job/${j.id}` },
+        h("span", { class: "job-icon" }, icon("file", 20)),
+        h("span", { class: "job-main" }, h("span", { class: "job-name" }, (j.plan_name || "Plan set").replace(/\.pdf$/i, "")),
+          h("span", { class: "job-meta" }, `${j.builder || "No builder"} · ${when(j.created_at)} · ${j.pages || "?"} sheets`)),
+        statusPill(j.status), icon("next", 18)))))
+      : h("p", { class: "muted pad" }, "No jobs yet."));
   const marked = h("input", { type: "file", accept: "application/pdf,.pdf" });
   const markedMsg = h("div", { class: "small muted", style: "margin-top:8px" });
   marked.addEventListener("change", async () => {
@@ -261,11 +267,13 @@ async function showHome() {
       location.hash = `#/job/${jobId}/review`;
     } catch (e) { markedMsg.replaceChildren(h("div", { class: "error" }, e.message || String(e))); }
   });
-  const reopen = h("div", { class: "card" }, h("h2", {}, "Keep editing a marked PDF"),
+  const reopen = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, icon("download", 16), "Keep editing a marked PDF")),
     h("p", { class: "small muted" }, "Upload a marked or edited PDF you downloaded earlier. Its marks become the job's marks again; any changes made to it in another program are saved as corrections."),
     marked, markedMsg);
   main.classList.remove("wide");
-  main.replaceChildren(form, list, reopen);
+  main.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Jobs"),
+      h("p", { class: "muted" }, "Upload a plan set, let the takeoff run, then review and correct the marks.")),
+    h("div", { class: "home-grid" }, list, h("div", { class: "home-side" }, form, reopen)));
 }
 
 // ---------- upload ----------
