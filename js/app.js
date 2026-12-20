@@ -3,10 +3,10 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220024204";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js";
-import { showLibrary } from "./library.js";
+import { showReview } from "./review.js?v=20261220024204";
+import { showLibrary } from "./library.js?v=20261220024204";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -101,6 +101,19 @@ async function settings() {
   settingsCache = Object.fromEntries(data.map((r) => [r.key, r.value]));
   return settingsCache;
 }
+
+// ---------- new version check ----------
+// A phone can keep the old page for a while after a change. If the site's version.json (never cached) names a newer
+// version than this page, load the page again under that version so every file comes fresh.
+(async () => {
+  try {
+    const mine = document.querySelector('meta[name="app-version"]')?.content;
+    const { v } = await (await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" })).json();
+    if (v && mine && v !== mine && new URLSearchParams(location.search).get("v") !== v) {
+      location.replace(`${location.pathname}?v=${v}${location.hash}`);
+    }
+  } catch { /* no version file: carry on */ }
+})();
 
 // ---------- routing ----------
 window.addEventListener("hashchange", route);
