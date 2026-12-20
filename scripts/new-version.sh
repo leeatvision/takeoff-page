@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 V=$(date -u +%Y%m%d%H%M%S)
 sed -i.bak -E "s#(css/app\.css|js/app\.js)(\?v=[0-9]+)?\"#\1?v=$V\"#g; s#name=\"app-version\" content=\"[0-9]*\"#name=\"app-version\" content=\"$V\"#" index.html
-for f in js/*.js; do sed -i.bak -E "s#from \"\./(config|review|library|learning)\.js(\?v=[0-9]+)?\"#from \"./\1.js?v=$V\"#g" "$f"; done
+for f in js/*.js; do sed -i.bak -E "s#from \"\./(config|review|library|learning|teach)\.js(\?v=[0-9]+)?\"#from \"./\1.js?v=$V\"#g" "$f"; done
 printf '{"v":"%s"}\n' "$V" > version.json
 rm -f index.html.bak js/*.bak
 echo "version $V"
