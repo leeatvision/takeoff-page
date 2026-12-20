@@ -7,6 +7,8 @@ in a private repo. Never put a plan set, a builder's document or a key in this r
 - `index.html`, `css/`, `js/app.js`: the page (sign-in, upload, sheet picker with estimate, Run, download).
 - `js/review.js`: review and corrections (milestone 3): marks on each sheet to click, add, delete, move and change,
   several at once; live counts; every change saved as a correction; the edited PDF.
+- `js/costs.js`: the Costs page: Claude's cost by date, by task (a run split into its steps), by builder, and by
+  date and task; a CSV download. It reads the run records and learning calls in Supabase; nothing is kept here.
 - `js/config.js`: the Supabase address and its publishable key (public by design).
 - `vendor/`: copies of supabase-js 2.120.1 (MIT), pdf.js 6.5.438 (Apache 2.0) and pdf-lib 1.17.1 (MIT), so the
   page doesn't depend on a CDN.
