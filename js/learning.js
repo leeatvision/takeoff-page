@@ -7,7 +7,8 @@
 // - Scores: each reviewed job's score (marks the run got right) and the trend over jobs.
 // The fixed bid rules aren't here: no rule can override them.
 
-import { COMPANY_SHORT } from "./config.js?v=20261220162034";
+import { COMPANY_SHORT } from "./config.js?v=20261220162216";
+import { ruleChat, suggestions } from "./teach.js?v=20261220162216";
 
 export async function showLearning(ctx) {
   const { sb, h, toast, fail, main, invoke } = ctx;
@@ -59,22 +60,10 @@ export async function showLearning(ctx) {
   function paint() { paintSuggested(); paintScores(); paintRules(); }
 
   // ---------- suggested rules ----------
-  function paintSuggested() {
-    const open = rules.filter((r) => r.status === "suggested");
-    suggestedBox.replaceChildren(h("h2", {}, `Suggested rules (${open.length})`),
-      open.length ? h("div", {}, open.map(suggestion)) :
-        h("p", { class: "small muted" }, "Nothing waiting. Suggestions appear here after someone presses Done reviewing on a job."));
-  }
-  function suggestion(r) {
-    const text = h("textarea", { class: "rule-text", rows: String(Math.min(8, Math.ceil(r.text.length / 38) + 1)) });
-    text.value = r.text;
-    const accept = h("button", { class: "primary", onclick: () => decide(r, "on", text.value) }, "Accept");
-    const reject = h("button", { onclick: () => decide(r, "rejected") }, "Reject");
-    return h("div", { class: "rule-card" }, text,
-      h("div", { class: "small muted" }, `From the review of ${jobName(r.job_id)} · ${r.why || ""}${r.evidence?.length ? ` · ${r.evidence.length} correction${r.evidence.length === 1 ? "" : "s"}` : ""}`),
-      h("div", { class: "row", style: "margin-top:8px" }, accept, reject,
-        h("span", { class: "small muted" }, "You can change the words before accepting.")));
-  }
+  const sugg = suggestions(ctx, me, { jobName: (id) => jobName(id), onChange: () => load(),
+    empty: "Nothing waiting. Suggestions appear here after someone presses Done reviewing on a job." });
+  suggestedBox.replaceChildren(sugg.el);
+  function paintSuggested() { sugg.load().catch((e) => fail("Suggested rules", e)); }
   async function decide(r, status, text) {
     const change = { status, decided_by: me, decided_at: new Date().toISOString() };
     if (text != null) {
@@ -89,49 +78,7 @@ export async function showLearning(ctx) {
   }
 
   // ---------- rule chat ----------
-  const turns = []; // {role, text, rule?, covers?}
-  const log = h("div", { class: "chat-log" });
-  const input = h("textarea", { rows: "2", placeholder: "Type a rule, e.g. \"On this builder's plans a circle with two lines is a 240 V outlet\"" });
-  const send = h("button", { class: "primary" }, "Send");
-  const clear = h("button", { onclick: () => { turns.length = 0; paintChat(); } }, "Start over");
-  send.addEventListener("click", () => ask());
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
-  chatBox.replaceChildren(h("p", { class: "small muted" }, "Claude restates your rule, asks what it covers if that isn't clear, and offers it. Nothing is saved until you press Save this rule. Each message costs about a cent."),
-    log, input, h("div", { class: "row", style: "margin-top:8px" }, send, clear));
-  function paintChat() {
-    log.replaceChildren(...turns.map((t) => h("div", { class: `chat-msg ${t.role}` },
-      h("div", {}, t.text),
-      t.rule ? h("div", { class: "rule-card offered" }, h("b", {}, "Rule: "), t.rule,
-        t.covers ? h("div", { class: "small muted" }, `Covers: ${t.covers}`) : null,
-        t.saved ? h("div", { class: "small", style: "color:var(--ok);margin-top:6px" }, "Saved and switched on.") :
-          h("div", { style: "margin-top:8px" }, h("button", { class: "primary", onclick: () => saveChat(t) }, "Save this rule"))) : null)));
-    log.hidden = !turns.length;
-  }
-  async function ask() {
-    const text = input.value.trim();
-    if (!text || send.disabled) return;
-    if (text.length > 2000) return toast("Keep it under 2,000 characters.");
-    turns.push({ role: "user", text });
-    input.value = ""; paintChat();
-    send.disabled = true; send.textContent = "Thinking…";
-    try {
-      const out = await invoke("rule-chat", { messages: turns.map((t) => ({ role: t.role, text: t.text })).slice(-20) });
-      turns.push({ role: "assistant", text: out.reply || "…", rule: out.rule, covers: out.covers });
-    } catch (e) {
-      turns.pop(); input.value = text;
-      fail("Rule chat", e);
-    } finally {
-      send.disabled = false; send.textContent = "Send"; paintChat();
-    }
-  }
-  async function saveChat(t) {
-    const { error } = await sb.from("rules").insert({ text: t.rule, why: t.covers ? `Rule chat: covers ${t.covers}` : "Rule chat",
-      source: "chat", status: "on", decided_by: me, decided_at: new Date().toISOString() });
-    if (error) return fail("Couldn't save the rule", error);
-    t.saved = true; paintChat(); toast("Rule saved: the next run uses it.");
-    await load();
-  }
-  paintChat();
+  chatBox.replaceChildren(ruleChat(ctx, me, { onSaved: () => load() }).el);
 
   // ---------- scores ----------
   function paintScores() {

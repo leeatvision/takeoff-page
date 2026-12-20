@@ -8,6 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
+import { ruleChat, suggestions } from "./teach.js?v=20261220162216";
+
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
     const a = ((start + (360 * i) / n) * Math.PI) / 180; return [Math.cos(a), Math.sin(a)];
@@ -146,7 +148,11 @@ export async function showReview(ctx, jobId, startPage) {
   const selBox = h("div", { class: "card rv-card" });
   const countBox = h("div", { class: "card rv-card" });
   const flagBox = h("div", { class: "card rv-card" });
-  const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox);
+  // Teach Claude while reviewing (Lee, 2026-12-20): this job's suggested rules and the Claude chat, beside the sheet.
+  const teachChat = ruleChat(ctx, me, {});
+  const teachSugg = suggestions(ctx, me, { jobId });
+  const claudeBox = h("div", { class: "card rv-card" }, teachSugg.el, h("h2", {}, "Tell Claude"), teachChat.el);
+  const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox, claudeBox);
   main.classList.add("wide");
   const logBox = h("div", { class: "card rv-log" });
   main.replaceChildren(h("div", { class: "rv" }, toolbar, doneNote, h("div", { class: "rv-body" }, viewer, side)), logBox);
@@ -304,7 +310,13 @@ export async function showReview(ctx, jobId, startPage) {
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
       h("button", { title: "Hide every other kind of mark on the sheets", onclick: () => setFilter(new Set(sel.map(kindOf))) }, "Show only these kinds"),
+      sel.length === 1 ? h("button", { title: "Tell Claude something to learn about this one", onclick: () => teachChat.about(aboutText(sel[0])) }, "Tell Claude about this") : null,
       h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear"));
+  }
+  function aboutText(m) {
+    const where = `sheet ${m.sheet || label(m.page)} of ${(job.plan_name || "this job").replace(/\.pdf$/i, "")}`;
+    if (m.kind === "flag") return `Flag ${m.ref} on ${where}: "${m.text}"`;
+    return `Mark ${m.ref} (${m.tool}${m.run_tool && m.run_tool !== m.tool ? `, the run said ${m.run_tool}` : ""}) on ${where}${m.legend_words ? `, legend words "${m.legend_words}"` : ""}${m.text ? `; Claude's note: "${m.text}"` : ""}`;
   }
   let countScope = "sheet";
   // The marks list: each kind's symbol, code, name and count, with a tick box to show or hide it on the sheets.
@@ -782,7 +794,8 @@ export async function showReview(ctx, jobId, startPage) {
     const busy = ["queued", "working"].includes(r.status);
     doneNote.replaceChildren(busy ? "Scoring this review and asking Claude for rules (about a minute)…" :
       r.status === "failed" ? `Couldn't score this review: ${r.message || ""}` : `Reviewed ${new Date(r.done_at).toLocaleDateString()} by ${r.done_by.split("@")[0]}. ${r.message || ""} `,
-      !busy && r.status !== "failed" ? h("a", { href: "#/learning" }, r.suggested ? "See the suggested rules" : "Learning page") : "");
+      !busy && r.status !== "failed" ? (r.suggested ? "Its suggested rules are beside the sheet, under Suggested rules. " : "") : "",
+      !busy && r.status !== "failed" ? h("a", { href: "#/learning" }, "Learning page") : "");
     doneNote.hidden = false;
   }
   async function lastReview() {
@@ -797,13 +810,14 @@ export async function showReview(ctx, jobId, startPage) {
       for (let i = 0; i < 90 && !left; i++) {
         const r = await lastReview();
         showReview(r);
-        if (r && r.id === out.review_id && !["queued", "working"].includes(r.status)) break;
+        if (r && r.id === out.review_id && !["queued", "working"].includes(r.status)) { teachSugg.load().catch(() => {}); break; }
         await new Promise((res) => setTimeout(res, 4000));
       }
     } catch (e) { fail("Done reviewing", e); }
     doneBtn.disabled = false;
   }
   lastReview().then(showReview).catch((e) => console.warn("review", e));
+  teachSugg.load().catch((e) => console.warn("suggested rules", e));
 
   // ---------- the edited PDF ----------
   async function downloadEdited() {
