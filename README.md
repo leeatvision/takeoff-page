@@ -1,6 +1,6 @@
-# takeoff-page
+# takeoffs
 
-The web page of the takeoff app, served by GitHub Pages. It holds **no data and no secret**: plan
+The web page of the takeoff app, served by GitHub Pages at `<owner>.github.io/takeoffs/` (repo renamed from takeoff-page, 2026-12-20). It holds **no data and no secret**: plan
 sets, records and sign-in live in Supabase behind row security and the app's sign-in list, and takeoff runs happen
 in a private repo. Never put a plan set, a builder's document or a key in this repo: it is public.
 
