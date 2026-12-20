@@ -144,7 +144,8 @@ export async function showReview(ctx, jobId, startPage) {
   const flagBox = h("div", { class: "card rv-card" });
   const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox);
   main.classList.add("wide");
-  main.replaceChildren(h("div", { class: "rv" }, toolbar, h("div", { class: "rv-body" }, viewer, side)));
+  const logBox = h("div", { class: "card rv-log" });
+  main.replaceChildren(h("div", { class: "rv" }, toolbar, h("div", { class: "rv-body" }, viewer, side)), logBox);
 
   // ---------- drawing the sheet ----------
   async function openPage(p) {
@@ -465,6 +466,7 @@ export async function showReview(ctx, jobId, startPage) {
         state.undo.push({ batch, changes: done });
         if (state.undo.length > 100) state.undo.shift();
         savePictures(rows, done);
+        loadLog();
       }
     } catch (e) {
       fail("Couldn't save that change; reload the page to see what was saved", e);
@@ -496,9 +498,87 @@ export async function showReview(ctx, jobId, startPage) {
     if (!last) return;
     const back = last.changes.map((c) => ({ mark: c.mark, after: c.add ? { deleted: true } : { tool: c.before.tool, x: c.before.x, y: c.before.y, deleted: c.before.deleted } }));
     await commit("undo", back, { record: false });
-    const { error } = await sb.from("corrections").update({ undone_at: new Date().toISOString() }).eq("batch", last.batch);
+    const { error } = await markUndone().eq("batch", last.batch);
     if (error) fail("Couldn't mark the change undone", error);
-    toast("Undone.");
+    toast("Undone."); loadLog();
+  }
+
+  // Until the database has "undone_by" (and lets anyone listed undo), people can only undo their own changes.
+  let undoByAnyone = true;
+  const markUndone = () => sb.from("corrections").update(undoByAnyone ? { undone_at: new Date().toISOString(), undone_by: me } : { undone_at: new Date().toISOString() });
+  // ---------- the change log (Lee): every change on this job, who made it, and undo for one or several ----------
+  let log = [];               // correction rows, newest first
+  const logPicked = new Set(); // batches ticked for undo
+  async function loadLog() {
+    const { data, error } = await sb.from("corrections").select("*").eq("job_id", jobId).order("made_at", { ascending: false }).limit(1000);
+    if (error) { logBox.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the list of changes.")); return; }
+    log = data || [];
+    if (log.length) undoByAnyone = "undone_by" in log[0];
+    paintLog();
+  }
+  const ACTION_WORDS = { add: "Added", delete: "Deleted", "resolve flag": "Resolved", move: "Moved", "change tool": "Changed" };
+  function describe(rows) {
+    const r = rows[0], n = rows.length;
+    const what = (x) => (x.before?.tool || x.after?.tool || "mark");
+    if (r.action === "change tool") {
+      const from = [...new Set(rows.map((x) => x.before?.tool))].join(", ");
+      return `Changed ${n > 1 ? n + " marks" : "a mark"} from ${from} to ${r.after?.tool}`;
+    }
+    const kinds = [...new Set(rows.map(what))];
+    const noun = r.action === "resolve flag" ? (n > 1 ? `${n} flags` : "a flag") : n > 1 ? `${n} marks (${kinds.join(", ")})` : kinds[0];
+    return `${ACTION_WORDS[r.action] || r.action} ${noun}`;
+  }
+  const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  function paintLog() {
+    const batches = groupBy(log, (r) => r.batch);  // newest first, as loaded
+    for (const b of [...logPicked]) if (!batches.some((g) => g[0].batch === b && !g[0].undone_at)) logPicked.delete(b);
+    const undoPicked = h("button", { class: "primary", disabled: !logPicked.size, onclick: () => undoBatches([...logPicked]) },
+      logPicked.size ? `Undo ${logPicked.size} picked` : "Undo picked");
+    const open = batches.filter((g) => !g[0].undone_at && (undoByAnyone || g[0].made_by === me));
+    const allBox = h("input", { type: "checkbox", title: "Pick every change that can be undone", checked: open.length > 0 && open.every((g) => logPicked.has(g[0].batch)),
+      onchange: (e) => { open.forEach((g) => e.target.checked ? logPicked.add(g[0].batch) : logPicked.delete(g[0].batch)); paintLog(); } });
+    logBox.replaceChildren(
+      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `Changes on this job (${batches.length})`), undoPicked),
+      h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Newest first. Tick changes to undo several at once; tap a change to see it on the sheet."),
+      batches.length ? h("table", { class: "log small" }, h("thead", {}, h("tr", {}, h("th", {}, allBox), h("th", {}, "Change, who and when"), h("th", {}, ""))),
+        h("tbody", {}, batches.map((g) => {
+          const r = g[0], undone = !!r.undone_at, mine = undoByAnyone || r.made_by === me;
+          const sheets = [...new Set(g.map((x) => x.sheet || label(x.page)))].join(", ");
+          return h("tr", { class: undone ? "off" : "" },
+            h("td", {}, undone || !mine ? "" : h("input", { type: "checkbox", checked: logPicked.has(r.batch), onchange: (e) => { e.target.checked ? logPicked.add(r.batch) : logPicked.delete(r.batch); paintLog(); } })),
+            h("td", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); showChange(g); } }, describe(g)),
+              r.test ? h("span", { class: "pill", style: "margin-left:6px" }, "tryout") : null,
+              h("div", { class: "muted" }, `${(r.made_by || "").split("@")[0]} · ${when(r.made_at)} · sheet ${sheets}`),
+              undone ? h("div", { class: "muted" }, `Undone${r.undone_by ? " by " + r.undone_by.split("@")[0] : ""} · ${when(r.undone_at)}`) : null),
+            h("td", { style: "text-align:right" }, undone || !mine ? "" : h("button", { class: "small", onclick: () => undoBatches([r.batch]) }, "Undo")));
+        }))) : h("p", { class: "small muted" }, "No changes yet."));
+  }
+  async function showChange(rows) {
+    const page = rows[0].page;
+    if (page !== state.page) await openPage(page);
+    state.selected = new Set(rows.map((r) => r.mark_id).filter((id) => marks.get(id) && !marks.get(id).deleted && marks.get(id).page === page));
+    paint(); viewer.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  // Undo whole changes (batches), newest first. A mark changed again since is left alone and counted.
+  async function undoBatches(ids) {
+    const rows = log.filter((r) => ids.includes(r.batch) && !r.undone_at).sort((a, b) => (a.made_at < b.made_at ? 1 : -1));
+    const back = [], skipped = [], seen = new Set();
+    for (const r of rows) {
+      const m = marks.get(r.mark_id);
+      if (!m || seen.has(m.id)) { if (!m) skipped.push(r); continue; }
+      const now = snap(m);
+      const same = r.after ? (!now.deleted && now.tool === r.after.tool && Math.abs(now.x - r.after.x) < 0.2 && Math.abs(now.y - r.after.y) < 0.2) : now.deleted;
+      if (!same) { skipped.push(r); continue; }
+      seen.add(m.id);
+      back.push({ mark: m, after: r.action === "add" || !r.before ? { deleted: true } : { tool: r.before.tool, x: r.before.x, y: r.before.y, deleted: !!r.before.deleted } });
+    }
+    if (back.length) await commit("undo", back, { record: false });
+    const { error } = await markUndone().in("batch", ids);
+    if (error) fail("Couldn't mark the changes undone", error);
+    state.undo = state.undo.filter((u) => !ids.includes(u.batch));
+    ids.forEach((b) => logPicked.delete(b));
+    toast(`Undid ${ids.length} change${ids.length > 1 ? "s" : ""}.` + (skipped.length ? ` ${skipped.length} mark${skipped.length > 1 ? "s were" : " was"} changed again since and left as is.` : ""));
+    paintTools(); loadLog();
   }
   const round1 = (v) => Math.round(v * 10) / 10;
 
@@ -671,7 +751,7 @@ export async function showReview(ctx, jobId, startPage) {
     if (had) Object.assign(had, row); else marks.set(row.id, row);
     if (row.updated_by !== me && row.updated_by !== "run") {
       heard++; clearTimeout(heardTimer);
-      heardTimer = setTimeout(() => { toast(`${row.updated_by} changed ${heard} mark${heard > 1 ? "s" : ""}.`); heard = 0; }, 800);
+      heardTimer = setTimeout(() => { toast(`${row.updated_by} changed ${heard} mark${heard > 1 ? "s" : ""}.`); heard = 0; loadLog(); }, 800);
     }
     if (row.page === state.page) paint(); else paintSide();
   });
@@ -715,7 +795,7 @@ export async function showReview(ctx, jobId, startPage) {
     dlBtn.disabled = false;
   }
 
-  paintTools(); paintSaving();
+  paintTools(); paintSaving(); loadLog();
   await openPage(state.page);
 
   // ---------- marks not loaded yet ----------

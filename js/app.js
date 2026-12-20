@@ -3,10 +3,10 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220024204";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220024719";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220024204";
-import { showLibrary } from "./library.js?v=20261220024204";
+import { showReview } from "./review.js?v=20261220024719";
+import { showLibrary } from "./library.js?v=20261220024719";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 

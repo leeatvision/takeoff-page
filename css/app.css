@@ -159,3 +159,8 @@ table.lib td.lib-edit { text-align: right; }
 .rv-multibar[hidden] { display: none; }
 .rv-multibar b { margin-right: auto; }
 .rv-multibar button { padding: 6px 10px; }
+/* change log under the review screen (Lee) */
+.rv-log { margin: 12px; }
+table.log td, table.log th { padding: 6px 6px; vertical-align: top; }
+table.log tr.off td { color: var(--grey); }
+table.log tr.off td a { color: var(--grey); text-decoration: line-through; }
