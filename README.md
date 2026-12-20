@@ -1,6 +1,6 @@
 # takeoff-page
 
-The web page of Vision Electrical's takeoff app, served by GitHub Pages. It holds **no data and no secret**: plan
+The web page of the takeoff app, served by GitHub Pages. It holds **no data and no secret**: plan
 sets, records and sign-in live in Supabase behind row security and the app's sign-in list, and takeoff runs happen
 in a private repo. Never put a plan set, a builder's document or a key in this repo: it is public.
 
@@ -12,6 +12,12 @@ in a private repo. Never put a plan set, a builder's document or a key in this r
   page doesn't depend on a CDN.
 
 Design and decisions: ADRs 0047, 0048 and 0051 in the private engine repo.
+
+## Brand
+The company's name, logo, colours, font and icons are not in this repo. On each push to main, `.github/workflows/deploy.yml`
+fetches this app's folder from the private brand repo (secret `BRAND_TOKEN`, variables `BRAND_REPO`, `BRAND_PATH`),
+`scripts/build.mjs` fills them into the page, and the result is published to GitHub Pages (Settings > Pages > Source:
+GitHub Actions). Without the brand files the build uses the neutral `brand-default/` (local preview only).
 
 ## Releasing a change
 Run `sh scripts/new-version.sh` before merging a page change. It stamps a new version on the page files so phones load the new code right away (the page also checks `version.json` and reloads itself when a newer version is live).
