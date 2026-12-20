@@ -4,13 +4,13 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220193033";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220195200";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261220193033";
-import { showReview } from "./review.js?v=20261220193033";
-import { showLibrary } from "./library.js?v=20261220193033";
-import { showLearning } from "./learning.js?v=20261220193033";
-import { showCosts } from "./costs.js?v=20261220193033";
+import { icon } from "./icons.js?v=20261220195200";
+import { showReview } from "./review.js?v=20261220195200";
+import { showLibrary } from "./library.js?v=20261220195200";
+import { showLearning } from "./learning.js?v=20261220195200";
+import { showCosts } from "./costs.js?v=20261220195200";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -450,7 +450,10 @@ async function showJob(id) {
   };
 
   const grid = h("div", { class: "thumbs" });
-  const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it large here."));
+  const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it here. Click the picture to open it full screen and zoom."));
+  const openBig = (pageNo) => openSheetViewer(job, sheets.map((s) => s.page), pageNo, (p) => {
+    selected = p; paintTable(); showPreview(job, p, preview, openBig);
+  });
   let selected = null;
   const thumbObserver = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); queueThumb(job, Number(e.target.dataset.page), e.target); }
@@ -464,7 +467,8 @@ async function showJob(id) {
       if (cached) pic.append(h("img", { src: cached, alt: `Page ${s.page}` })); else thumbObserver.observe(pic);
       const read = [s.sheet_number, s.sheet_name].filter(Boolean).join(" ");
       return h("div", { class: "thumb " + (s.chosen ? "" : "skip ") + (selected === s.page ? "sel" : ""),
-        onclick: () => { selected = s.page; paintTable(); showPreview(job, s.page, preview); } },
+        onclick: () => { selected = s.page; paintTable(); showPreview(job, s.page, preview, openBig); },
+        ondblclick: () => openBig(s.page) },
         pic,
         h("div", { class: "cap" }, h("label", { class: "tick", onclick: (ev) => ev.stopPropagation() }, box,
           ` Page ${s.page}`), h("span", { class: "muted" }, s.guess_number || "")),
@@ -490,7 +494,7 @@ async function showJob(id) {
         h("button", { disabled: active, onclick: () => setChosen("suggested", true) }, "Tick suggested"),
         h("button", { disabled: active, onclick: () => setChosen("all", true) }, "Tick all"),
         h("button", { disabled: active, onclick: () => setChosen("all", false) }, "Untick all"))),
-    h("p", { class: "small muted" }, "Untick the sheets to skip; they're listed as \"skipped by you\". Click a sheet to see it large. The run reads each sheet's number and name from its title block."),
+    h("p", { class: "small muted" }, "Untick the sheets to skip; they're listed as \"skipped by you\". Click a sheet to see it beside the list; click that picture (or double-click a sheet) to open it full screen and zoom. The run reads each sheet's number and name from its title block."),
     h("div", { class: "scroll" }, grid));
 
   const side = h("div", { class: "sticky" },
@@ -525,11 +529,12 @@ async function showJob(id) {
 
 function resultBlock(job, run) {
   if (job.status === "ready") return h("p", { class: "muted small" }, "Untick the sheets to skip, check the estimate, and press Run. The page can be closed while it runs.");
-  if (job.status === "queued") return h("div", {}, h("div", { class: "notice" }, "Waiting for GitHub to start the run (usually under a minute). The page can be closed."));
+  if (job.status === "queued") return h("div", {}, h("div", { class: "notice" }, "Waiting for GitHub to start the run (usually under a minute). The page can be closed."), cancelRunBox(job));
   if (job.status === "running") {
     const p = job.progress || {};
     return h("div", {}, h("div", { class: "progress" }, h("div", { style: `width:${p.total ? (100 * p.done) / p.total : 0}%` })),
-      h("div", { id: "run-message", class: "small muted" }, p.total ? `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far` : "Starting…"));
+      h("div", { id: "run-message", class: "small muted" }, p.total ? `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far` : "Starting…"),
+      cancelRunBox(job));
   }
   const parts = [];
   parts.push(h("p", {}, job.message || ""));
@@ -555,6 +560,27 @@ function resultBlock(job, run) {
       h("dt", {}, "Run"), h("dd", {}, `${when(run.started_at)}${job.estimate_dollars != null ? ` · estimate was ${money(job.estimate_dollars)}` : ""}`)));
   }
   return h("div", {}, parts);
+}
+
+// Cancel run: asks once on the page (no pop-up), then the start-run function stops the GitHub job so spending stops.
+function cancelRunBox(job) {
+  const box = h("div", { class: "row", style: "margin-top:12px" });
+  const ask = () => box.replaceChildren(
+    h("span", { class: "small" }, job.status === "queued" ? "Cancel before it starts? Nothing has been spent."
+      : "Stop the run now? What it has spent so far stays spent, and this run's marks aren't saved."),
+    h("button", { class: "danger", onclick: go }, "Yes, cancel the run"),
+    h("button", { onclick: idle }, "Keep running"));
+  const idle = () => box.replaceChildren(h("button", { onclick: ask }, icon("x", 16), " Cancel run"));
+  async function go(ev) {
+    ev.target.disabled = true;
+    try {
+      const data = await invoke("start-run", { action: "cancel", job_id: job.id });
+      toast(data.message || "Run cancelled.");
+      route();
+    } catch (e) { box.replaceChildren(h("div", { class: "error" }, e.message || String(e))); setTimeout(idle, 6000); }
+  }
+  idle();
+  return box;
 }
 
 async function startRun(id, okOver, btn, msg) {
@@ -659,7 +685,7 @@ async function planDoc(job) {
   return planLoading.promise;
 }
 
-async function showPreview(job, pageNo, box) {
+async function showPreview(job, pageNo, box, onOpen) {
   box.replaceChildren(h("p", { class: "muted small" }, `Loading page ${pageNo}…`));
   try {
     const doc = await planDoc(job);
@@ -668,8 +694,124 @@ async function showPreview(job, pageNo, box) {
     const vp = page.getViewport({ scale: 900 / Math.max(vp0.width, vp0.height) });
     const canvas = h("canvas", { width: Math.round(vp.width), height: Math.round(vp.height) });
     await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
-    box.replaceChildren(h("div", { class: "small muted", style: "margin-bottom:6px" }, `Page ${pageNo}`), canvas);
+    const open = onOpen ? () => onOpen(pageNo) : null;
+    box.replaceChildren(
+      h("div", { class: "row small muted", style: "justify-content:space-between;margin-bottom:6px" }, `Page ${pageNo}`,
+        open ? h("button", { class: "btn-sm", onclick: open }, icon("search", 14), " Full screen") : null),
+      open ? h("button", { class: "preview-open", title: "Open full screen to zoom", onclick: open }, canvas) : canvas);
   } catch (e) { box.replaceChildren(h("div", { class: "error" }, "Preview failed: " + (e.message || e))); }
+}
+
+// Full-screen sheet viewer: wheel / pinch / buttons zoom, drag pans, arrows flip sheets, Esc closes.
+function openSheetViewer(job, pages, startPage, onPage) {
+  document.querySelector(".sv")?.remove();
+  let idx = Math.max(0, pages.indexOf(startPage));
+  let zoom = 1, fitW = 0, natW = 0, natH = 0, token = 0;
+  const canvas = h("canvas");
+  const stage = h("div", { class: "sv-stage" }, canvas);
+  const label = h("span", { class: "sv-label" });
+  const pct = h("span", { class: "sv-pct" });
+  const btn = (name, title, fn) => h("button", { class: "icon-btn", title, "aria-label": title, onclick: fn }, icon(name, 18));
+  const prevB = btn("prev", "Previous sheet (←)", () => go(-1));
+  const nextB = btn("next", "Next sheet (→)", () => go(1));
+  const bar = h("div", { class: "sv-bar" },
+    h("div", { class: "row" }, prevB, label, nextB),
+    h("div", { class: "row" }, h("button", { class: "icon-btn", title: "Zoom out", "aria-label": "Zoom out",
+      onclick: () => setZoom(zoom / 1.25) }, h("span", { style: "font-size:22px;line-height:1" }, "−")), pct, btn("plus", "Zoom in", () => setZoom(zoom * 1.25)),
+      btn("fit", "Fit (0)", () => setZoom(1)), btn("x", "Close (Esc)", close)));
+  const root = h("div", { class: "sv", role: "dialog", "aria-label": "Sheet viewer" }, bar, stage);
+  document.body.append(root);
+
+  function fit() {
+    if (!natW) return;
+    const sw = stage.clientWidth - 24, sh = stage.clientHeight - 24;
+    fitW = Math.min(sw, sh * natW / natH);
+  }
+  function setZoom(z, cx, cy) {
+    if (!natW) return;
+    z = Math.min(6, Math.max(1, z));
+    const r = stage.getBoundingClientRect();
+    cx = cx ?? r.width / 2; cy = cy ?? r.height / 2;
+    const fx = (stage.scrollLeft + cx - canvas.offsetLeft) / canvas.offsetWidth;
+    const fy = (stage.scrollTop + cy - canvas.offsetTop) / canvas.offsetHeight;
+    zoom = z;
+    canvas.style.width = `${fitW * zoom}px`;
+    stage.classList.toggle("zoomed", zoom > 1);
+    stage.scrollLeft = canvas.offsetLeft + fx * canvas.offsetWidth - cx;
+    stage.scrollTop = canvas.offsetTop + fy * canvas.offsetHeight - cy;
+    pct.textContent = `${Math.round(zoom * 100)}%`;
+  }
+  async function show() {
+    const pageNo = pages[idx], my = ++token;
+    label.textContent = `Page ${pageNo} · ${idx + 1} of ${pages.length}`;
+    prevB.disabled = idx === 0; nextB.disabled = idx === pages.length - 1;
+    onPage?.(pageNo);
+    try {
+      const doc = await planDoc(job);
+      const page = await doc.getPage(pageNo);
+      if (my !== token) return;
+      const vp0 = page.getViewport({ scale: 1 });
+      // Sharp enough to read small text at high zoom; capped so phones/tablets don't run out of canvas memory.
+      const vp = page.getViewport({ scale: Math.min(4096 / Math.max(vp0.width, vp0.height), 4) });
+      const c = h("canvas", { width: Math.round(vp.width), height: Math.round(vp.height) });
+      await page.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      if (my !== token) return;
+      canvas.width = c.width; canvas.height = c.height; canvas.getContext("2d").drawImage(c, 0, 0);
+      natW = c.width; natH = c.height; fit(); setZoom(1);
+    } catch (e) { toast("Couldn't show page: " + (e.message || e)); }
+  }
+  function go(d) { const n = idx + d; if (n < 0 || n >= pages.length) return; idx = n; show(); }
+  function close() {
+    root.remove(); document.removeEventListener("keydown", onKey);
+    removeEventListener("resize", onResize); removeEventListener("hashchange", close);
+  }
+  function onKey(e) {
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowLeft") go(-1);
+    else if (e.key === "ArrowRight") go(1);
+    else if (e.key === "+" || e.key === "=") setZoom(zoom * 1.25);
+    else if (e.key === "-") setZoom(zoom / 1.25);
+    else if (e.key === "0") setZoom(1);
+    else return;
+    e.preventDefault();
+  }
+  function onResize() { const z = zoom; fit(); setZoom(z); }
+  document.addEventListener("keydown", onKey);
+  addEventListener("resize", onResize);
+  addEventListener("hashchange", close); // leaving the job page closes it
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    setZoom(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  // Drag to pan (mouse) and pinch to zoom (touch).
+  const pts = new Map(); let pinch = null, drag = null, moved = false;
+  stage.addEventListener("pointerdown", (e) => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+    if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; drag = null; }
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()], r = stage.getBoundingClientRect();
+      setZoom(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+    } else if (drag) {
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) moved = true;
+      stage.scrollLeft = drag.sl - (e.clientX - drag.x); stage.scrollTop = drag.st - (e.clientY - drag.y);
+    }
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null; };
+  stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  // A click (not a drag) on the empty area around the sheet closes it; double-click toggles zoom.
+  stage.addEventListener("click", (e) => { if (!moved && e.target === stage) close(); });
+  canvas.addEventListener("dblclick", (e) => {
+    const r = stage.getBoundingClientRect();
+    setZoom(zoom > 1 ? 1 : 3, e.clientX - r.left, e.clientY - r.top);
+  });
+  show();
 }
 
 route();
