@@ -98,7 +98,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   const state = {
     page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
-    selected: new Set(), adding: null, filter: null, boxMode: false, undo: [], busy: 0,
+    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, undo: [], busy: 0,
     view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
   };
 
@@ -110,6 +110,9 @@ export async function showReview(ctx, jobId, startPage) {
   const nextBtn = h("button", { title: "Next sheet", onclick: () => stepPage(1) }, "›");
   const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool)) }, "+ Add mark");
   const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, "Box select");
+  // "Select several" (Lee, phone): each tap adds or takes away a mark, dragging still moves the sheet, and a bar on
+  // the sheet offers the changes for all picked marks. Shift-click does the same on a computer.
+  const multiBtn = h("button", { title: "Tap marks to pick several, then change or delete them together", onclick: () => setMulti(!state.multi) }, "Select several");
   const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, "Undo");
   const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, "Fit");
   const prevFlagBtn = h("button", { title: "Go to the previous open flag", onclick: () => nextFlag(-1) }, "‹ Flag");
@@ -122,7 +125,7 @@ export async function showReview(ctx, jobId, startPage) {
   const dlMsg = h("span", { class: "small muted" });
   const toolbar = h("div", { class: "rv-bar" },
     h("a", { href: `#/job/${jobId}` }, "← Job"), prevBtn, sheetSel, nextBtn,
-    h("span", { class: "rv-gap" }), addBtn, boxBtn, undoBtn, fitBtn, prevFlagBtn, flagBtn, filterBar,
+    h("span", { class: "rv-gap" }), addBtn, multiBtn, boxBtn, undoBtn, fitBtn, prevFlagBtn, flagBtn, filterBar,
     h("span", { class: "rv-gap" }), saving, people, dlMsg, dlBtn);
 
   const viewer = h("div", { class: "rv-viewer", tabindex: "0" });
@@ -131,8 +134,10 @@ export async function showReview(ctx, jobId, startPage) {
   const layer = svg("svg", { class: "rv-marks" });
   const band = h("div", { class: "rv-band", hidden: true });
   const hint = h("div", { class: "rv-hint" });
+  const multiBar = h("div", { class: "rv-multibar", hidden: true });
+  multiBar.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   stage.append(detail, layer);
-  viewer.append(stage, band, hint);
+  viewer.append(stage, band, hint, multiBar);
 
   const selBox = h("div", { class: "card rv-card" });
   const countBox = h("div", { class: "card rv-card" });
@@ -228,7 +233,7 @@ export async function showReview(ctx, jobId, startPage) {
     paint();
   }
   function paint() {
-    layer.replaceChildren();
+    layer.replaceChildren(); paintMultiBar();
     for (const m of shown()) {
       const tool = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
       const g = svg("g", { transform: `translate(${m.x} ${m.y})`, "data-id": m.id,
@@ -395,12 +400,34 @@ export async function showReview(ctx, jobId, startPage) {
     document.body.append(overlay); paintList(); search.focus();
   }
   function setAdding(tool) {
-    state.adding = tool; state.selected.clear(); paint(); paintTools();
+    state.adding = tool; state.selected.clear(); state.multi = false; paint(); paintTools();
+  }
+  function setMulti(on) {
+    state.multi = on;
+    if (on) { state.adding = null; state.boxMode = false; }
+    paint(); paintTools();
+  }
+  // The bar on the sheet while picking several: how many, and what to do with them.
+  function paintMultiBar() {
+    multiBar.hidden = !state.multi;
+    if (!state.multi) return;
+    const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
+    const marksOnly = sel.filter((m) => m.kind === "mark"), flagsOnly = sel.filter((m) => m.kind === "flag");
+    multiBar.replaceChildren(...[
+      h("b", {}, sel.length ? `${sel.length} picked` : "Tap marks to pick them"),
+      marksOnly.length ? h("button", { class: "primary", onclick: () => pickTool(`Change ${marksOnly.length} mark${marksOnly.length > 1 ? "s" : ""} to…`, (tool) => retool(marksOnly, tool)) },
+        marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
+      marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, `Delete ${marksOnly.length}`) : null,
+      flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, `Resolve ${flagsOnly.length}`) : null,
+      sel.length ? h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear") : null,
+      h("button", { onclick: () => setMulti(false) }, "Done")].filter(Boolean));
   }
   function paintTools() {
     addBtn.classList.toggle("on", !!state.adding);
     addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 14), ` Adding ${state.adding.code} (Esc to stop)`] : ["+ Add mark"]));
     boxBtn.classList.toggle("on", state.boxMode);
+    multiBtn.classList.toggle("on", state.multi);
+    multiBtn.textContent = state.multi ? "Select several: on" : "Select several";
     viewer.classList.toggle("adding", !!state.adding);
     undoBtn.disabled = !state.undo.length;
   }
@@ -524,6 +551,10 @@ export async function showReview(ctx, jobId, startPage) {
     else if (state.adding) { drag = { kind: "add", x: ev.clientX, y: ev.clientY, at }; }
     else if (g) {
       const id = g.dataset.id;
+      if (state.multi && !(ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+        drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view }, click: true, toggle: id };
+        viewer.setPointerCapture(ev.pointerId); ev.preventDefault(); return;
+      }
       if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
         if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
         paint(); return;
@@ -574,7 +605,10 @@ export async function showReview(ctx, jobId, startPage) {
     if (lift(ev)) return;
     const d = drag; drag = null;
     if (!d) return;
-    if (d.kind === "pan" && d.click && !d.moved && state.selected.size) { state.selected.clear(); paint(); }
+    if (d.kind === "pan" && d.click && !d.moved && d.toggle) {
+      if (state.selected.has(d.toggle)) state.selected.delete(d.toggle); else state.selected.add(d.toggle);
+      paint();
+    } else if (d.kind === "pan" && d.click && !d.moved && state.selected.size && !state.multi) { state.selected.clear(); paint(); }
     if (d.kind === "add" && !d.moved) addAt(d.at.x, d.at.y);
     if (d.kind === "move" && d.moved) {
       const moved = d.start.map((p) => ({ mark: p.m, after: { x: p.m.x, y: p.m.y } }));
@@ -608,7 +642,7 @@ export async function showReview(ctx, jobId, startPage) {
   viewer.addEventListener("keydown", (ev) => {
     if (ev.target !== viewer) return;
     if (ev.key === " ") { spaceDown = true; ev.preventDefault(); }
-    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; paint(); paintTools(); }
+    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; state.multi = false; paint(); paintTools(); }
     if ((ev.key === "Delete" || ev.key === "Backspace") && state.selected.size) { ev.preventDefault(); remove([...state.selected].map((k) => marks.get(k)).filter(Boolean)); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(shown().map((m) => m.id)); paint(); }
@@ -623,6 +657,9 @@ export async function showReview(ctx, jobId, startPage) {
   window.addEventListener("resize", () => { if (document.body.contains(viewer)) applyView(); });
 
   // ---------- two people on one job: live changes and who's here ----------
+  // A channel left from an earlier opening of this job would be handed back already subscribed: drop it first.
+  for (const old of sb.getChannels?.() || []) if (old.topic === `realtime:review-${jobId}`) await sb.removeChannel(old);
+  if (!document.body.contains(viewer)) return;  // another screen took over while waiting
   const channel = sb.channel(`review-${jobId}`, { config: { presence: { key: me } } });
   let heard = 0, heardTimer = null;
   channel.on("postgres_changes", { event: "*", schema: "takeoff", table: "marks", filter: `job_id=eq.${jobId}` }, (msg) => {
