@@ -11,9 +11,6 @@ body { margin: 0; }
 .brand img { height: 28px; width: auto; }
 [hidden] { display: none !important; }
 .brand span { font-weight: 400; opacity: .75; }
-nav { display: flex; gap: 18px; align-items: center; font-size: 14px; }
-nav a, nav .link { color: #fff; }
-#who { opacity: .7; }
 main { max-width: 1180px; margin: 24px auto; padding: 0 24px; }
 h1 { font-size: 22px; margin: 0 0 4px; }
 h2 { font-size: 17px; margin: 0 0 12px; }
@@ -69,7 +66,7 @@ main.wide { max-width: none; margin: 0; padding: 0; }
 a.button { display: inline-block; text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
   padding: 8px 14px; background: #fff; }
 a.button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-.rv { display: flex; flex-direction: column; height: calc(100vh - 45px); }
+.rv { display: flex; flex-direction: column; height: 100vh; }
 .rv-bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line);
   flex-wrap: wrap; font-size: 14px; }
 .rv-bar button { padding: 6px 10px; }
@@ -146,8 +143,6 @@ table.lib tr.off td { color: var(--grey); }
 /* phones: header fits, library rows keep their Edit button on screen (Lee, iPhone) */
 @media (max-width: 700px) {
   .bar { padding: 10px 14px; flex-wrap: wrap; gap: 6px; }
-  nav { gap: 14px; font-size: 15px; }
-  #who { display: none; }
   main { padding: 0 12px; margin-top: 14px; }
   .wide-only { display: none; }
   table.lib td { padding: 10px 6px; }
@@ -211,3 +206,44 @@ table.scores td.num { white-space: nowrap; }
   .cost-table tr.cost-step td:first-child { padding-left: 14px; }
 }
 .cost-table td.nowrap { white-space: nowrap; }
+
+/* App menu (Lee, 2026-12-20): bottom icon tabs on phones and tablets, a side bar on desktops, as in the company's
+   other apps. The header clears the iPhone's status bar (safe-area inset) so nothing sits under it. */
+:root { --nav-h: 60px; --side-w: 224px; }
+.bar { position: sticky; top: 0; z-index: 6; padding-top: calc(10px + env(safe-area-inset-top)); }
+.side-only { display: none; }
+.appnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; display: grid; grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  background: #fff; border-top: 1px solid var(--line); }
+.appnav a, .appnav button.link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font: 600 11px/1.1 inherit; font-family: inherit; color: var(--muted); text-decoration: none; background: none; border: none;
+  padding: 0; border-radius: 0; }
+.appnav svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.appnav a.active { color: var(--nav-active, var(--ink)); }
+.appnav .nav-foot { display: contents; }
+body:has(.appnav:not([hidden])) { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
+@media (min-width: 901px) {
+  .bar { display: none; }
+  .side-only { display: revert; }
+  .appnav { top: 0; right: auto; width: var(--side-w); height: auto; display: flex; flex-direction: column; gap: 2px;
+    padding: 18px 12px; background: var(--side-bg, #1d2430); border: none; overflow-y: auto; }
+  .appnav .brand { display: flex; color: #fff; padding: 0 8px 22px; font-size: 16px; line-height: 1.2; }
+  .appnav .brand span { display: block; }
+  .appnav .brand img { background: #fff; border-radius: 6px; padding: 3px; height: 30px; }
+  .appnav a, .appnav button.link { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; border-radius: 8px;
+    font-size: 15px; font-weight: 500; color: #c8ccd2; }
+  .appnav svg { width: 20px; height: 20px; }
+  .appnav a:hover, .appnav button.link:hover { background: rgba(255,255,255,.07); color: #fff; }
+  .appnav a.active { background: var(--side-active, rgba(255,255,255,.12)); color: #fff; }
+  .appnav .nav-foot { display: flex; flex-direction: column; gap: 4px; margin-top: auto; padding-top: 16px; }
+  #who { color: #9aa1ab; font-size: 12px; padding: 0 12px; word-break: break-all; }
+  body:has(.appnav:not([hidden])) { padding-left: var(--side-w); padding-bottom: 0; }
+}
+/* Review on phones and tablets: page-owned strips either side of the sheet. Pinching or dragging on them zooms and
+   scrolls the page itself, so a zoomed-in page can always be zoomed back out (Lee, iPhone). */
+@media (max-width: 900px) {
+  .rv-body { padding: 0 22px; background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(29,36,48,.06) 9px 11px) var(--bg); }
+  .rv-viewer { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .rv-side { margin: 0 -22px; }
+}
+@media (max-width: 900px) { #toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); } }

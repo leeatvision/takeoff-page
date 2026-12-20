@@ -4,12 +4,12 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220170541";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261220171323";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { showReview } from "./review.js?v=20261220170541";
-import { showLibrary } from "./library.js?v=20261220170541";
-import { showLearning } from "./learning.js?v=20261220170541";
-import { showCosts } from "./costs.js?v=20261220170541";
+import { showReview } from "./review.js?v=20261220171323";
+import { showLibrary } from "./library.js?v=20261220171323";
+import { showLearning } from "./learning.js?v=20261220171323";
+import { showCosts } from "./costs.js?v=20261220171323";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -137,6 +137,9 @@ async function route() {
   document.getElementById("nav").hidden = !session;
   if (!session) return showSignIn();
   document.getElementById("who").textContent = session.user.email;
+  const here = location.hash === "#/library" ? "library" : location.hash === "#/learning" ? "learning"
+    : location.hash === "#/costs" ? "costs" : "jobs";
+  document.querySelectorAll("#nav a[data-route]").forEach((a) => a.classList.toggle("active", a.dataset.route === here));
   const m = location.hash.match(/^#\/job\/([0-9a-f-]{36})$/);
   const r = location.hash.match(/^#\/job\/([0-9a-f-]{36})\/review(?:\/(\d+))?$/);
   try {
