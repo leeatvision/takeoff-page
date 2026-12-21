@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221162132";
-import { ruleChat, suggestions } from "./teach.js?v=20261221162132";
+import { icon } from "./icons.js?v=20261221162721";
+import { ruleChat, suggestions } from "./teach.js?v=20261221162721";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -530,7 +530,17 @@ export async function showReview(ctx, jobId, startPage) {
     try {
       const adds = done.filter((c) => c.add).map((c) => ({ id: c.mark.id, job_id: jobId, ref: c.mark.ref, kind: c.mark.kind,
         page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y, text: c.mark.text || "" }));
-      if (adds.length) { const { error } = await sb.from("marks").insert(adds); if (error) throw error; }
+      for (let tries = 0; adds.length; tries++) {
+        const { error } = await sb.from("marks").insert(adds);
+        if (!error) break;
+        if (error.code !== "23505" || tries >= 3) throw error;
+        // Someone else just took that number: read the job's numbers again and take the next ones.
+        const { data: taken, error: e2 } = await sb.from("marks").select("id, ref").eq("job_id", jobId);
+        if (e2) throw e2;
+        for (const t of taken || []) if (!marks.has(t.id)) marks.set(t.id, { id: t.id, ref: t.ref, deleted: true, page: 0 });
+        for (const a of adds) { const c = done.find((d) => d.mark.id === a.id); c.mark.ref = null; a.ref = c.mark.ref = nextRef(c.mark.kind === "flag" ? "F" : "M"); }
+        paint();
+      }
       for (const group of groupBy(done.filter((c) => !c.add), (c) => JSON.stringify(c.after))) {
         const { error } = await sb.from("marks").update(group[0].after).in("id", group.map((c) => c.mark.id));
         if (error) throw error;
@@ -554,18 +564,23 @@ export async function showReview(ctx, jobId, startPage) {
   function paintSaving() { saving.textContent = state.busy ? "Saving…" : "All changes saved"; }
   const groupBy = (list, key) => { const m = new Map(); list.forEach((x) => { const k = key(x); m.set(k, [...(m.get(k) || []), x]); }); return [...m.values()]; };
 
+  // The job's next number, deleted marks included, so a deleted mark's number is never reused (Lee, 2026-12-21).
+  function nextRef(prefix) {
+    const re = new RegExp(`^${prefix}(\\d+)$`);
+    const nums = [...marks.values()].map((m) => Number(re.exec(m.ref || "")?.[1] || 0));
+    return `${prefix}${Math.max(0, ...nums) + 1}`;
+  }
   function addAt(x, y) {
     const tool = state.adding;
     if (tool.subject === "Flag") return addFlagAt(x, y);
-    const m = { id: crypto.randomUUID(), job_id: jobId, ref: `A-${crypto.randomUUID().slice(0, 8)}`, kind: "mark", page: state.page,
+    const m = { id: crypto.randomUUID(), job_id: jobId, ref: nextRef("M"), kind: "mark", page: state.page,
       sheet: label(state.page), tool: tool.subject, x: round1(x), y: round1(y), text: "", conditions: [], duplicate: false, sure: true,
       run_tool: null, added_by: me, deleted: false };
     commit("add", [{ mark: m, after: {}, add: true, action: "add" }]);
   }
   // A flag of your own (Lee): tap the spot, say what needs checking. It gets the job's next flag number.
   function addFlagAt(x, y) {
-    const nums = [...marks.values()].filter((m) => m.kind === "flag").map((m) => Number(/^F(\d+)$/.exec(m.ref || "")?.[1] || 0));
-    const ref = `F${Math.max(0, ...nums) + 1}`;
+    const ref = nextRef("F");
     const note = h("textarea", { rows: 3, placeholder: "What should be checked here?", style: "width:100%" });
     const save = h("button", { class: "primary" }, `Add flag ${ref}`);
     const close = () => overlay.remove();
