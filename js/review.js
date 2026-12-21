@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221162721";
-import { ruleChat, suggestions } from "./teach.js?v=20261221162721";
+import { icon } from "./icons.js?v=20261221163130";
+import { ruleChat, suggestions } from "./teach.js?v=20261221163130";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -658,6 +658,7 @@ export async function showReview(ctx, jobId, startPage) {
   // ---------- the change log (Lee): every change on this job, who made it, and undo for one or several ----------
   let log = [];               // correction rows, newest first
   const logPicked = new Set(); // batches ticked for undo
+  let logOpen = false;        // collapsed until tapped (Lee, 2026-12-21)
   async function loadLog() {
     const { data, error } = await sb.from("corrections").select("*").eq("job_id", jobId).order("made_at", { ascending: false }).limit(1000);
     if (error) { logBox.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the list of changes.")); return; }
@@ -687,8 +688,11 @@ export async function showReview(ctx, jobId, startPage) {
     const open = batches.filter((g) => !g[0].undone_at && (undoByAnyone || g[0].made_by === me));
     const allBox = h("input", { type: "checkbox", title: "Pick every change that can be undone", checked: open.length > 0 && open.every((g) => logPicked.has(g[0].batch)),
       onchange: (e) => { open.forEach((g) => e.target.checked ? logPicked.add(g[0].batch) : logPicked.delete(g[0].batch)); paintLog(); } });
+    const head = h("button", { class: "rv-fold", "aria-expanded": String(logOpen), onclick: () => { logOpen = !logOpen; paintLog(); } },
+      h("span", { class: "rv-fold-arrow" }, logOpen ? "▾" : "▸"), h("h2", { style: "margin:0" }, `Changes on this job (${batches.length})`));
+    if (!logOpen) { logBox.replaceChildren(h("div", { class: "row", style: "justify-content:space-between" }, head)); return; }
     logBox.replaceChildren(
-      h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `Changes on this job (${batches.length})`), undoPicked),
+      h("div", { class: "row", style: "justify-content:space-between" }, head, undoPicked),
       h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Newest first. Tick changes to undo several at once; tap a change to see it on the sheet."),
       batches.length ? h("table", { class: "log small" }, h("thead", {}, h("tr", {}, h("th", {}, allBox), h("th", {}, "Change, who and when"), h("th", {}, ""))),
         h("tbody", {}, batches.map((g) => {
