@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221060557";
-import { ruleChat, suggestions } from "./teach.js?v=20261221060557";
+import { icon } from "./icons.js?v=20261221161134";
+import { ruleChat, suggestions } from "./teach.js?v=20261221161134";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -101,7 +101,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   const state = {
     page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
-    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, undo: [], busy: 0,
+    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, showNums: !!localStorage.getItem("takeoff.showNums"), undo: [], busy: 0,
     view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
   };
 
@@ -119,6 +119,9 @@ export async function showReview(ctx, jobId, startPage) {
   const multiBtn = h("button", { title: "Tap marks to pick several, then change or delete them together", onclick: () => setMulti(!state.multi) }, ...tb("tap", "Select several"));
   const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, ...tb("undo", "Undo"));
   const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, ...tb("fit", "Fit"));
+  // Mark numbers on the sheet (Lee): each mark's number (M12, F3) beside it, on or off, remembered on this device.
+  const numBtn = h("button", { title: "Show each mark's number on the sheet", onclick: () => {
+    state.showNums = !state.showNums; localStorage.setItem("takeoff.showNums", state.showNums ? "1" : ""); paint(); paintTools(); } }, ...tb("hash", "Numbers"));
   const prevFlagBtn = h("button", { class: "icon-btn", title: "Go to the previous open flag", "aria-label": "Previous flag", onclick: () => nextFlag(-1) }, icon("prev"));
   const flagBtn = h("button", { class: "icon-btn", title: "Go to the next open flag", "aria-label": "Next flag", onclick: () => nextFlag(1) }, icon("next"));
   const filterBar = h("span", { class: "rv-filter", hidden: true });
@@ -137,7 +140,7 @@ export async function showReview(ctx, jobId, startPage) {
     h("div", { class: "rv-group rv-nav" },
       h("a", { class: "icon-btn", href: `#/job/${jobId}`, title: "Back to the job", "aria-label": "Back to the job" }, icon("back")),
       h("div", { class: "seg" }, prevBtn, sheetSel, nextBtn)),
-    h("div", { class: "rv-group rv-tools" }, h("div", { class: "seg" }, addBtn, multiBtn, boxBtn), h("div", { class: "seg" }, undoBtn, fitBtn),
+    h("div", { class: "rv-group rv-tools" }, h("div", { class: "seg" }, addBtn, multiBtn, boxBtn), h("div", { class: "seg" }, undoBtn, fitBtn, numBtn),
       h("div", { class: "seg seg-flags" }, prevFlagBtn, h("span", { class: "seg-label" }, icon("flag", 16), h("span", { class: "tb-label" }, "Flags")), flagBtn), filterBar),
     h("div", { class: "rv-group rv-actions" }, h("span", { class: "rv-status" }, saving, people, dlMsg), doneBtn, dlBtn));
 
@@ -162,7 +165,8 @@ export async function showReview(ctx, jobId, startPage) {
   const side = h("div", { class: "rv-side" }, selBox, countBox, flagBox, claudeBox);
   main.classList.add("wide");
   const logBox = h("div", { class: "card rv-log" });
-  main.replaceChildren(h("div", { class: "rv" }, toolbar, doneNote, h("div", { class: "rv-body" }, viewer, side)), logBox);
+  const listBox = h("div", { class: "card rv-log" });
+  main.replaceChildren(h("div", { class: "rv" }, toolbar, doneNote, h("div", { class: "rv-body" }, viewer, side)), listBox, logBox);
 
   // ---------- drawing the sheet ----------
   async function openPage(p) {
@@ -268,6 +272,11 @@ export async function showReview(ctx, jobId, startPage) {
         fill: ink(tool?.colour) });
       txt.textContent = code;
       g.append(txt);
+      if (state.showNums) {
+        const num = svg("text", { x: size / 2 + 1.5, y: fs * 0.35, "font-size": fs, class: "num" });
+        num.textContent = numberOf(m);
+        g.append(num);
+      }
       if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + 5, class: "ring" }));
       layer.append(g);
     }
@@ -276,6 +285,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   // ---------- the side panel ----------
   function paintSide() {
+    paintMarkList();
     const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
     if (!sel.length) {
       selBox.replaceChildren(h("div", { class: "card-head" }, h("h2", {}, icon("pointer", 16), "Pick a mark")),
@@ -462,6 +472,7 @@ export async function showReview(ctx, jobId, startPage) {
     addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code} · stop`)] : tb("plus", "Add mark")));
     boxBtn.classList.toggle("on", state.boxMode);
     multiBtn.classList.toggle("on", state.multi);
+    numBtn.classList.toggle("on", state.showNums);
     multiBtn.replaceChildren(...tb("tap", state.multi ? "Select several: on" : "Select several"));
     viewer.classList.toggle("adding", !!state.adding);
     undoBtn.disabled = !state.undo.length;
@@ -540,6 +551,39 @@ export async function showReview(ctx, jobId, startPage) {
   // Until the database has "undone_by" (and lets anyone listed undo), people can only undo their own changes.
   let undoByAnyone = true;
   const markUndone = () => sb.from("corrections").update(undoByAnyone ? { undone_at: new Date().toISOString(), undone_by: me } : { undone_at: new Date().toISOString() });
+  // ---------- numbered marks (Lee): every mark and flag by its number; tap one to go to it ----------
+  // Marks added in review have no run number: they show as "New" and sort last.
+  function numberOf(m) { return /^A-/.test(m.ref || "") ? "New" : (m.ref || "?"); }
+  let listScope = "sheet";
+  const listFind = h("input", { type: "search", placeholder: "Find M144, RC, Pendant, flag…", style: "width:100%;max-width:none" });
+  const listRows = h("div", { class: "num-list" });
+  const listScopeBtn = h("button", { class: "small", onclick: () => { listScope = listScope === "sheet" ? "job" : "sheet"; paintMarkList(); } });
+  listFind.addEventListener("input", () => paintMarkList());
+  listBox.append(h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, "Numbered marks"), listScopeBtn),
+    h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tap a mark or flag to go to it on the sheet. The Numbers button shows these numbers on the sheet."),
+    listFind, listRows);
+  function paintMarkList() {
+    listScopeBtn.textContent = listScope === "sheet" ? "Show whole job" : "Show this sheet only";
+    const q = listFind.value.trim().toLowerCase();
+    const all = [...marks.values()].filter((m) => !m.deleted && (listScope === "job" || m.page === state.page));
+    const hits = all.filter((m) => {
+      if (!q) return true;
+      const t = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
+      return numberOf(m).toLowerCase() === q || numberOf(m).toLowerCase().startsWith(q) || (t?.code || "").toLowerCase() === q ||
+        (m.tool || "").toLowerCase().includes(q) || (m.kind === "flag" && ("flag".startsWith(q) || (m.text || "").toLowerCase().includes(q)));
+    }).sort((a, b) => a.page - b.page || (a.kind === "flag") - (b.kind === "flag") || (/^A-/.test(a.ref) - /^A-/.test(b.ref)) ||
+      String(a.ref).localeCompare(String(b.ref), undefined, { numeric: true }));
+    const shown = hits.slice(0, 300);
+    listRows.replaceChildren(...shown.map((m) => {
+      const t = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
+      return h("button", { class: "num-row" + (state.selected.has(m.id) ? " on" : ""), onclick: () => { showMark(m); viewer.scrollIntoView({ behavior: "smooth", block: "start" }); } },
+        h("b", { class: "num" }, numberOf(m)), t ? toolIcon(t, 16) : "", h("span", { class: "num-code" }, m.kind === "flag" ? "" : (t?.code || "")),
+        h("span", { class: "num-name" }, m.kind === "flag" ? (m.text || "Flag") : m.tool),
+        listScope === "job" ? h("span", { class: "muted" }, `sheet ${m.sheet || label(m.page)}`) : "");
+    }), ...(hits.length > shown.length ? [h("p", { class: "small muted" }, `Showing 300 of ${hits.length}. Type a number or name to narrow.`)] : []),
+      ...(hits.length ? [] : [h("p", { class: "small muted" }, all.length ? "Nothing matches." : "No marks on this sheet.")]));
+  }
+
   // ---------- the change log (Lee): every change on this job, who made it, and undo for one or several ----------
   let log = [];               // correction rows, newest first
   const logPicked = new Set(); // batches ticked for undo
