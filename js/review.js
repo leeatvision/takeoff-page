@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221161134";
-import { ruleChat, suggestions } from "./teach.js?v=20261221161134";
+import { icon } from "./icons.js?v=20261221161724";
+import { ruleChat, suggestions } from "./teach.js?v=20261221161724";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -112,7 +112,7 @@ export async function showReview(ctx, jobId, startPage) {
   const prevBtn = h("button", { class: "icon-btn", title: "Previous sheet", "aria-label": "Previous sheet", onclick: () => stepPage(-1) }, icon("prev"));
   const nextBtn = h("button", { class: "icon-btn", title: "Next sheet", "aria-label": "Next sheet", onclick: () => stepPage(1) }, icon("next"));
   const tb = (name, text) => [icon(name), h("span", { class: "tb-label" }, text)];
-  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => state.adding ? stopModes() : pickTool("Add which mark?", (tool) => setAdding(tool)) }, ...tb("plus", "Add mark"));
+  const addBtn = h("button", { title: "Add marks: pick a mark, then click the sheet (Esc to stop)", onclick: () => state.adding ? stopModes() : pickTool("Add which mark?", (tool) => setAdding(tool), { withFlag: true }) }, ...tb("plus", "Add mark"));
   const boxBtn = h("button", { title: "Drag a box to pick several marks (or hold Shift)", onclick: () => { state.boxMode = !state.boxMode; paintTools(); } }, ...tb("box", "Box select"));
   // "Select several" (Lee, phone): each tap adds or takes away a mark, dragging still moves the sheet, and a bar on
   // the sheet offers the changes for all picked marks. Shift-click does the same on a computer.
@@ -412,7 +412,7 @@ export async function showReview(ctx, jobId, startPage) {
   }
 
   // ---------- the tool picker (add, change) ----------
-  function pickTool(title, done) {
+  function pickTool(title, done, { withFlag = false } = {}) {
     const search = h("input", { type: "text", placeholder: "Type to find a mark (name or code)…" });
     const list = h("div", { class: "picker-list" });
     const close = () => overlay.remove();
@@ -423,7 +423,11 @@ export async function showReview(ctx, jobId, startPage) {
       list.replaceChildren(...fams.map((f) => h("div", {}, h("div", { class: "fam" }, f),
         hits.filter((x) => x.family === f).map((x) => h("button", { class: "pick", onclick: () => { close(); done(x); } },
           toolIcon(x, 18), h("span", { class: "code" }, x.code), x.subject)))));
-      if (!hits.length) list.replaceChildren(h("p", { class: "small muted" }, "No mark by that name."));
+      const flag = tools.get("Flag");
+      if (withFlag && flag && (!q || "flag".startsWith(q) || q.startsWith("flag"))) {
+        list.prepend(h("div", {}, h("div", { class: "fam" }, "Something to check"), h("button", { class: "pick", onclick: () => { close(); done(flag); } },
+          toolIcon(flag, 18), h("span", { class: "code" }, "F"), "Flag: tap the spot, then say what to check")));
+      } else if (!hits.length) list.replaceChildren(h("p", { class: "small muted" }, "No mark by that name."));
     };
     search.addEventListener("input", paintList);
     search.addEventListener("keydown", (e) => {
@@ -450,8 +454,8 @@ export async function showReview(ctx, jobId, startPage) {
     multiBar.hidden = !state.multi && !state.adding;
     if (state.adding) {
       multiBar.replaceChildren(h("button", { class: "rv-stop", onclick: stopModes }, "✕ Stop adding"),
-        h("b", {}, toolIcon(state.adding, 14), ` ${state.adding.code}: tap the sheet`),
-        h("button", { onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool)) }, "Other mark…"));
+        h("b", {}, toolIcon(state.adding, 14), ` ${state.adding.code || "Flag"}: tap the sheet`),
+        h("button", { onclick: () => pickTool("Add which mark?", (tool) => setAdding(tool), { withFlag: true }) }, "Other mark…"));
       return;
     }
     if (!state.multi) return;
@@ -469,7 +473,7 @@ export async function showReview(ctx, jobId, startPage) {
   }
   function paintTools() {
     addBtn.classList.toggle("on", !!state.adding);
-    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code} · stop`)] : tb("plus", "Add mark")));
+    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code || "flag"} · stop`)] : tb("plus", "Add mark")));
     boxBtn.classList.toggle("on", state.boxMode);
     multiBtn.classList.toggle("on", state.multi);
     numBtn.classList.toggle("on", state.showNums);
@@ -495,7 +499,7 @@ export async function showReview(ctx, jobId, startPage) {
     state.busy++; paintSaving();
     try {
       const adds = done.filter((c) => c.add).map((c) => ({ id: c.mark.id, job_id: jobId, ref: c.mark.ref, kind: c.mark.kind,
-        page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y }));
+        page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y, text: c.mark.text || "" }));
       if (adds.length) { const { error } = await sb.from("marks").insert(adds); if (error) throw error; }
       for (const group of groupBy(done.filter((c) => !c.add), (c) => JSON.stringify(c.after))) {
         const { error } = await sb.from("marks").update(group[0].after).in("id", group.map((c) => c.mark.id));
@@ -522,10 +526,32 @@ export async function showReview(ctx, jobId, startPage) {
 
   function addAt(x, y) {
     const tool = state.adding;
+    if (tool.subject === "Flag") return addFlagAt(x, y);
     const m = { id: crypto.randomUUID(), job_id: jobId, ref: `A-${crypto.randomUUID().slice(0, 8)}`, kind: "mark", page: state.page,
       sheet: label(state.page), tool: tool.subject, x: round1(x), y: round1(y), text: "", conditions: [], duplicate: false, sure: true,
       run_tool: null, added_by: me, deleted: false };
     commit("add", [{ mark: m, after: {}, add: true, action: "add" }]);
+  }
+  // A flag of your own (Lee): tap the spot, say what needs checking. It gets the job's next flag number.
+  function addFlagAt(x, y) {
+    const nums = [...marks.values()].filter((m) => m.kind === "flag").map((m) => Number(/^F(\d+)$/.exec(m.ref || "")?.[1] || 0));
+    const ref = `F${Math.max(0, ...nums) + 1}`;
+    const note = h("textarea", { rows: 3, placeholder: "What should be checked here?", style: "width:100%" });
+    const save = h("button", { class: "primary" }, `Add flag ${ref}`);
+    const close = () => overlay.remove();
+    save.addEventListener("click", () => {
+      const text = note.value.trim();
+      if (!text) { note.focus(); return; }
+      const m = { id: crypto.randomUUID(), job_id: jobId, ref, kind: "flag", page: state.page, sheet: label(state.page), tool: "Flag",
+        x: round1(x), y: round1(y), text, conditions: [], duplicate: false, sure: true, run_tool: null, added_by: me, deleted: false };
+      close(); commit("add", [{ mark: m, after: {}, add: true, action: "add" }]);
+      toast(`Flag ${ref} added.`);
+    });
+    const overlay = h("div", { class: "modal", onpointerdown: (e) => { if (e.target === overlay) close(); } },  // pointerdown: the placing tap's own click mustn't close it
+     
+      h("div", { class: "card modal-card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `New flag ${ref}`),
+        h("button", { class: "link", onclick: close }, "Cancel")), note, h("div", { class: "row" }, save)));
+    document.body.append(overlay); note.focus();
   }
   function retool(list, tool) {
     const changing = list.filter((m) => m.tool !== tool.subject);
@@ -603,6 +629,7 @@ export async function showReview(ctx, jobId, startPage) {
       return `Changed ${n > 1 ? n + " marks" : "a mark"} from ${from} to ${r.after?.tool}`;
     }
     const kinds = [...new Set(rows.map(what))];
+    if (r.action === "add" && rows.every((x) => x.after?.tool === "Flag")) return n > 1 ? `Added ${n} flags` : "Added a flag";
     const noun = r.action === "resolve flag" ? (n > 1 ? `${n} flags` : "a flag") : n > 1 ? `${n} marks (${kinds.join(", ")})` : kinds[0];
     return `${ACTION_WORDS[r.action] || r.action} ${noun}`;
   }

@@ -412,7 +412,7 @@ form.card button.primary { width: 100%; min-height: 44px; }
 button.danger { background: var(--bad); color: #fff; border-color: var(--bad); font-weight: 600; }
 button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18; }
 /* numbered marks (Lee) */
-.rv-marks .mk .num { font-family: system-ui, sans-serif; font-weight: 700; fill: #1d2430; stroke: #fff; stroke-width: 2px; paint-order: stroke; pointer-events: none; }
+.rv-marks .mk .num { opacity: .6; font-family: system-ui, sans-serif; font-weight: 700; fill: #1d2430; stroke: #fff; stroke-width: 2px; paint-order: stroke; pointer-events: none; }
 .num-list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; margin-top: 8px; border-top: 1px solid var(--line); }
 .num-row { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 4px; font-size: 14px; width: 100%; }
 .num-row.on { background: #e5eefc; }
