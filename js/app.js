@@ -4,14 +4,14 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221174808";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221174824";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261221174808";
-import { showReview } from "./review.js?v=20261221174808";
-import { showLibrary } from "./library.js?v=20261221174808";
-import { showLearning } from "./learning.js?v=20261221174808";
-import { showCosts } from "./costs.js?v=20261221174808";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221163130";
+import { icon } from "./icons.js?v=20261221174824";
+import { showReview } from "./review.js?v=20261221174824";
+import { showLibrary } from "./library.js?v=20261221174824";
+import { showLearning } from "./learning.js?v=20261221174824";
+import { showCosts } from "./costs.js?v=20261221174824";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221174824";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
