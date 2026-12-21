@@ -4,14 +4,14 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221210633";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221232050";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261221210633";
-import { showReview } from "./review.js?v=20261221210633";
-import { showLibrary } from "./library.js?v=20261221210633";
-import { showLearning } from "./learning.js?v=20261221210633";
-import { showCosts } from "./costs.js?v=20261221210633";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221210633";
+import { icon } from "./icons.js?v=20261221232050";
+import { showReview } from "./review.js?v=20261221232050";
+import { showLibrary } from "./library.js?v=20261221232050";
+import { showLearning } from "./learning.js?v=20261221232050";
+import { showCosts } from "./costs.js?v=20261221232050";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221232050";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -45,6 +45,16 @@ function statusPill(s) {
   const cls = { finished: "ok", "finished with problems": "warn", failed: "bad", queued: "run", running: "run" }[s] || "";
   return h("span", { class: "pill " + cls }, s === "ready" ? "ready to run" : s);
 }
+// The app page never zooms (Lee, 2026-12-21). iPhone Safari ignores the viewport's user-scalable=no, so its pinch
+// gestures are stopped here too; the plan viewer and the full-screen sheet do their own pinch zoom with pointer events.
+const ZOOMS_ITSELF = ".rv-viewer, .sv-stage";
+for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener("touchmove", (e) => {
+  if (e.touches.length > 1 && !e.target.closest?.(ZOOMS_ITSELF)) e.preventDefault();
+}, { passive: false });
+
 function fail(where, error) {
   console.error(where, error);
   toast(`${where}: ${error?.message || error}`, 8000);
