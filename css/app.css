@@ -419,3 +419,8 @@ button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18;
 .num-row .num { min-width: 46px; }
 .num-row .num-code { min-width: 36px; font-weight: 700; font-size: 12px; color: var(--muted); }
 .num-row .num-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Collapsible change log header (Lee, 2026-12-21) */
+.rv-fold { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 0; margin: 0;
+  color: inherit; font: inherit; cursor: pointer; text-align: left; min-height: 44px; }
+.rv-fold-arrow { font-size: 1.1em; width: 1em; }
