@@ -16,6 +16,8 @@ const STEPS = [
   ["equipment", "Equipment check"],
   ["place_match", "Checking architectural sheets"],
   ["place", "Checking architectural sheets"],
+  ["ceilings", "Ceiling heights and slopes"],
+  ["switches", "Switch close-ups"],
   ["second_look", "Second look (self-check)"],
   ["missing", "Missing-item check"],
   ["notes", "Notes"],
