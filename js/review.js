@@ -8,9 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221175029";
-import { ruleChat, suggestions } from "./teach.js?v=20261221175029";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221175029";
+import { icon } from "./icons.js?v=20261221183737";
+import { ruleChat, suggestions } from "./teach.js?v=20261221183737";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221183737";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -959,8 +959,11 @@ export async function showReview(ctx, jobId, startPage) {
       if (fresh.error) throw fresh.error;
       job = { ...job, ...fresh.data };
       const last = [...marks.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
-      const upToDate = job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
+      // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes: draw it again.
+      const hasList = !!(await pageList(sb, ctx.BUCKET, jobId, "edited"));
+      const upToDate = hasList && job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
       if (!upToDate) {
+        const was = job.edited_at;  // wait for a new drawing, not the one already there
         if (!["queued", "drawing"].includes(job.edit_status)) await invoke("review-step", { job_id: jobId, step: "redraw" });
         dlMsg.textContent = "Drawing the edited PDF on GitHub (about a minute)…";
         for (let i = 0; i < 90; i++) {
@@ -969,7 +972,7 @@ export async function showReview(ctx, jobId, startPage) {
           if (p.error) throw p.error;
           job = { ...job, ...p.data };
           if (job.edit_status === "failed") throw new Error(job.edit_message || "The edited PDF couldn't be drawn.");
-          if (job.edit_status === "ready" && job.edited_at && new Date(job.edited_at) >= new Date(last)) break;
+          if (job.edit_status === "ready" && job.edited_at && job.edited_at !== was && new Date(job.edited_at) >= new Date(last)) break;
         }
         if (job.edit_status !== "ready") throw new Error("It's taking longer than usual; try the button again in a minute.");
       }
