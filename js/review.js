@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221161711";
-import { ruleChat, suggestions } from "./teach.js?v=20261221161711";
+import { icon } from "./icons.js?v=20261221161724";
+import { ruleChat, suggestions } from "./teach.js?v=20261221161724";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -473,7 +473,7 @@ export async function showReview(ctx, jobId, startPage) {
   }
   function paintTools() {
     addBtn.classList.toggle("on", !!state.adding);
-    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code} · stop`)] : tb("plus", "Add mark")));
+    addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code || "flag"} · stop`)] : tb("plus", "Add mark")));
     boxBtn.classList.toggle("on", state.boxMode);
     multiBtn.classList.toggle("on", state.multi);
     numBtn.classList.toggle("on", state.showNums);
