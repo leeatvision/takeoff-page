@@ -239,13 +239,6 @@ body:has(.appnav:not([hidden])) { padding-bottom: calc(var(--nav-h) + env(safe-a
   #who { color: #9aa1ab; font-size: 12px; padding: 0 12px; word-break: break-all; }
   body:has(.appnav:not([hidden])) { padding-left: var(--side-w); padding-bottom: 0; }
 }
-/* Review on phones and tablets: page-owned strips either side of the sheet. Pinching or dragging on them zooms and
-   scrolls the page itself, so a zoomed-in page can always be zoomed back out (Lee, iPhone). */
-@media (max-width: 900px) {
-  .rv-body { padding: 0 22px; background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(29,36,48,.06) 9px 11px) var(--bg); }
-  .rv-viewer { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-  .rv-side { margin: 0 -22px; }
-}
 @media (max-width: 900px) { #toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); } }
 
 /* ===== Look (Lee, 2026-12-20): cleaner pages in the style of the company's other apps. Brand colours come from
@@ -428,3 +421,11 @@ button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18;
 /* Download which pages (Lee, 2026-12-21) */
 .dl-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
   padding: 12px 14px; min-height: 56px; }
+
+/* ---- The app page itself never zooms (Lee, 2026-12-21: zooming could push the bottom buttons off screen) ----
+   Panning still scrolls the page; the plan viewer and the full-screen sheet keep their own pinch zoom
+   (touch-action: none, handled in code). Text boxes use 16px on touch screens so iPhone doesn't zoom into them. */
+html, body { touch-action: pan-x pan-y; }
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
