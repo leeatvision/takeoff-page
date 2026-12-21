@@ -8,8 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221163130";
-import { ruleChat, suggestions } from "./teach.js?v=20261221163130";
+import { icon } from "./icons.js?v=20261221175029";
+import { ruleChat, suggestions } from "./teach.js?v=20261221175029";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221175029";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -93,7 +94,7 @@ export function toolIcon(tool, px = 18) {
 
 // ---------- the review page ----------
 export async function showReview(ctx, jobId, startPage) {
-  const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke } = ctx;
+  const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, savePdf } = ctx;
   const me = (await sb.auth.getSession()).data.session.user.email;
   const [j, s, t] = await Promise.all([
     sb.from("jobs").select("*").eq("id", jobId).maybeSingle(),
@@ -950,6 +951,8 @@ export async function showReview(ctx, jobId, startPage) {
 
   // ---------- the edited PDF ----------
   async function downloadEdited() {
+    const choice = await askPages(h);  // all pages, ticked pages or marked-up pages (Lee, 2026-12-21)
+    if (!choice) return;
     dlBtn.disabled = true;
     try {
       const fresh = await sb.from("jobs").select("edit_status,edited_at,edited_outputs,edit_message").eq("id", jobId).maybeSingle();
@@ -971,11 +974,9 @@ export async function showReview(ctx, jobId, startPage) {
         if (job.edit_status !== "ready") throw new Error("It's taking longer than usual; try the button again in a minute.");
       }
       dlMsg.textContent = "Downloading…";
-      const bytes = await joinPdfs(await fetchParts(job.edited_outputs));
-      const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
-        download: `${job.plan_name.replace(/\.pdf$/i, "")} - edited ${localDate()}.pdf` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      const [parts, list] = await Promise.all([fetchParts(job.edited_outputs), pageList(sb, ctx.BUCKET, jobId, "edited")]);
+      const { bytes } = await pickPages(parts, list, choice, joinPdfs);
+      savePdf(bytes, `${job.plan_name.replace(/\.pdf$/i, "")} - edited${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`);
       dlMsg.textContent = "";
     } catch (e) { dlMsg.textContent = ""; fail("Edited PDF", e); }
     dlBtn.disabled = false;

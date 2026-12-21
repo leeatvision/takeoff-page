@@ -4,13 +4,14 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221163130";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261221175029";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261221163130";
-import { showReview } from "./review.js?v=20261221163130";
-import { showLibrary } from "./library.js?v=20261221163130";
-import { showLearning } from "./learning.js?v=20261221163130";
-import { showCosts } from "./costs.js?v=20261221163130";
+import { icon } from "./icons.js?v=20261221175029";
+import { showReview } from "./review.js?v=20261221175029";
+import { showLibrary } from "./library.js?v=20261221175029";
+import { showLearning } from "./learning.js?v=20261221175029";
+import { showCosts } from "./costs.js?v=20261221175029";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221175029";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -60,7 +61,7 @@ async function invoke(name, body) {
 }
 
 function reviewContext() {
-  return { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, BUCKET,
+  return { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, BUCKET, savePdf,
     onLeave: (f) => leaving.push(f), reload: () => route(),
     poll: (f) => { clearInterval(pollTimer); pollTimer = setInterval(() => f().catch(console.warn), 5000); } };
 }
@@ -637,15 +638,21 @@ function localDate(d = new Date()) {
 }
 
 async function downloadMarked(job, btn, word = "marked") {
+  const choice = await askPages(h);  // all pages, ticked pages or marked-up pages (Lee, 2026-12-21)
+  if (!choice) return;
   btn.disabled = true; const label = btn.textContent; btn.textContent = "Preparing…";
   try {
-    const bytes = await joinPdfs(await fetchParts(job.outputs));
-    const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
-      download: `${job.plan_name.replace(/\.pdf$/i, "")} - ${word} ${localDate()}.pdf` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    const [parts, list] = await Promise.all([fetchParts(job.outputs), pageList(sb, BUCKET, job.id, word)]);
+    const { bytes, whole } = await pickPages(parts, list, choice, joinPdfs);
+    savePdf(bytes, `${job.plan_name.replace(/\.pdf$/i, "")} - ${word}${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`);
+    if (whole) toast("This PDF was made before page choices: it holds the ticked sheets. A new run or edit gives the choices.", 7000);
   } catch (e) { fail("Download failed", e); }
   btn.disabled = false; btn.textContent = label;
+}
+function savePdf(bytes, name) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 const thumbCache = new Map(); // "<job>:<page>" -> image, so ticking doesn't redraw

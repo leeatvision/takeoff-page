@@ -424,3 +424,7 @@ button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18;
 .rv-fold { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 0; margin: 0;
   color: inherit; font: inherit; cursor: pointer; text-align: left; min-height: 44px; }
 .rv-fold-arrow { font-size: 1.1em; width: 1em; }
+
+/* Download which pages (Lee, 2026-12-21) */
+.dl-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
+  padding: 12px 14px; min-height: 56px; }
