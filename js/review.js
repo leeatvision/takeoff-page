@@ -8,8 +8,8 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221161724";
-import { ruleChat, suggestions } from "./teach.js?v=20261221161724";
+import { icon } from "./icons.js?v=20261221162132";
+import { ruleChat, suggestions } from "./teach.js?v=20261221162132";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -49,10 +49,40 @@ export function toolShape(tool, size = null) {
   const common = { stroke: colour, "stroke-width": 1.5, fill: tool?.fill === "tinted" ? colour : "none",
     "stroke-dasharray": tool?.line === "dashed" ? "3 2" : null };
   const shape = tool?.shape || "circle";
-  if (shape === "circle") return svg("circle", { ...common, r });
-  if (shape === "square" || shape === "tag") return svg("rect", { ...common, x: -r, y: -r, width: 2 * r, height: 2 * r });
-  const pts = (SHAPES[shape] || SHAPES.diamond).map(([u, v]) => `${(u * r).toFixed(2)},${(v * r).toFixed(2)}`).join(" ");
-  return svg(shape === "line" ? "polyline" : "polygon", { ...common, points: pts });
+  let el;
+  if (shape === "circle") el = svg("circle", { ...common, r });
+  else if (shape === "square" || shape === "tag") el = svg("rect", { ...common, x: -r, y: -r, width: 2 * r, height: 2 * r });
+  else {
+    const pts = (SHAPES[shape] || SHAPES.diamond).map(([u, v]) => `${(u * r).toFixed(2)},${(v * r).toFixed(2)}`).join(" ");
+    el = svg(shape === "line" ? "polyline" : "polygon", { ...common, points: pts });
+  }
+  if (tool?.fill !== "hatched" || shape === "line") return el;
+  // Hatched (Lee, 2026-12-21): thin diagonal lines inside the outline, the same lines the PDF draws.
+  const d = hatchSegments(shape).map(([[ax, ay], [bx, by]]) => `M${(ax * r).toFixed(2)} ${(ay * r).toFixed(2)}L${(bx * r).toFixed(2)} ${(by * r).toFixed(2)}`).join("");
+  const g = svg("g", {});
+  g.append(svg("path", { d, stroke: colour, "stroke-width": 0.75, fill: "none" }), el);
+  return g;
+}
+
+// A shape's unit outline (y down, radius 1) and its hatch lines x - y = c cut to it: as the engine's tools.py does.
+function unitOutline(shape) {
+  if (shape === "circle") return Array.from({ length: 32 }, (_, i) => { const a = (-90 + 360 * i / 32) * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; });
+  if (shape === "square") return [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  return SHAPES[shape] || SHAPES.diamond;
+}
+export function hatchSegments(shape, step = 0.45) {
+  const pts = unitOutline(shape), out = [], n = Math.floor(2 / step);
+  for (let k = -n; k <= n; k++) {
+    const c = k * step, hits = [];
+    pts.forEach(([ax, ay], i) => {
+      const [bx, by] = pts[(i + 1) % pts.length];
+      const fa = ax - ay - c, fb = bx - by - c;
+      if ((fa < 0) !== (fb < 0)) { const t = fa / (fa - fb); hits.push([ax + t * (bx - ax), ay + t * (by - ay)]); }
+    });
+    hits.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    for (let i = 0; i + 1 < hits.length; i += 2) out.push([hits[i], hits[i + 1]]);
+  }
+  return out;
 }
 
 export function toolIcon(tool, px = 18) {
@@ -293,7 +323,7 @@ export async function showReview(ctx, jobId, startPage) {
           h("li", {}, "Drag a picked mark to move it."), h("li", {}, "Scroll or pinch the sheet to zoom; drag to move around.")));
     } else if (sel.length === 1) {
       const m = sel[0]; const tool = tools.get(m.tool);
-      const rows = [["Sheet", `${m.sheet || label(m.page)} (page ${m.page})`]];
+      const rows = [["Number", numberOf(m)], ["Sheet", `${m.sheet || label(m.page)} (page ${m.page})`]];  // number: Lee, 2026-12-21
       if (m.kind === "flag") rows.push(["Flag", m.text]);
       else {
         if (m.legend_words) rows.push(["Legend", m.legend_words]);
@@ -306,7 +336,7 @@ export async function showReview(ctx, jobId, startPage) {
       if (m.updated_by && m.updated_by !== "run") rows.push(["Last change", `${m.updated_by}, ${new Date(m.updated_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`]);
       selBox.replaceChildren(
         h("h2", { class: "row" }, m.kind === "flag" ? toolIcon(tools.get("Flag")) : toolIcon(tool),
-          m.kind === "flag" ? `Flag ${m.ref}` : `${m.tool}`, h("span", { class: "pill" }, m.kind === "flag" ? "" : tool?.code || "")),
+          m.kind === "flag" ? `Flag ${m.ref}` : `${numberOf(m)} · ${m.tool}`, h("span", { class: "pill" }, m.kind === "flag" ? "" : tool?.code || "")),
         h("dl", { class: "kv small" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
         actions(sel));
     } else {
