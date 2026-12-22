@@ -4,17 +4,17 @@
 // review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222232716";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222232825";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222232716";
-import { showReview } from "./review.js?v=20261222232716";
-import { showLibrary } from "./library.js?v=20261222232716";
-import { estimateRun } from "./estimate.js?v=20261222232716";
-import { showLearning } from "./learning.js?v=20261222232716";
-import { showCosts } from "./costs.js?v=20261222232716";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232716";
-import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222232716";
-import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222232716";
+import { icon } from "./icons.js?v=20261222232825";
+import { showReview } from "./review.js?v=20261222232825";
+import { showLibrary } from "./library.js?v=20261222232825";
+import { estimateRun } from "./estimate.js?v=20261222232825";
+import { showLearning } from "./learning.js?v=20261222232825";
+import { showCosts } from "./costs.js?v=20261222232825";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232825";
+import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222232825";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222232825";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 

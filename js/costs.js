@@ -39,6 +39,8 @@ const KIND_NAME = {
 const ELEC_NAMES = new Set(["Electrical plans", "Lighting / RCP plans", "Power plans"]);
 const PAGE_GROUPS = [[true, "Electrical / RCP pages"], [false, "Other pages"]];
 
+const NO_TAKEOFF = "Rule chat (no takeoff)";
+
 const PERIODS = [
   ["month", "This month"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["year", "This year"], ["all", "All time"],
 ];
@@ -52,6 +54,7 @@ export async function showCosts(ctx) {
 
   const state = { period: "30", group: "day", builder: "" };
   let entries = [];   // one per task (or run step): { at, task, step, builder, job, run, dollars, calls }
+  let driveJobs = new Map();
   let runs = [];      // one per run: { at, builder, dollars, seconds, pagesRead, pageCosts }
 
   const controls = h("div", { class: "row cost-controls" });
@@ -59,6 +62,7 @@ export async function showCosts(ctx) {
   const byDate = h("div");
   const byTask = h("div");
   const byBuilder = h("div");
+  const byJob = h("div");
   const byPage = h("div");
   const byDateTask = h("div");
   main.replaceChildren(
@@ -69,6 +73,7 @@ export async function showCosts(ctx) {
     h("div", { class: "card" }, byTask),
     h("div", { class: "card" }, byPage),
     h("div", { class: "card" }, byBuilder),
+    h("div", { class: "card" }, byJob),
     h("div", { class: "card" }, byDateTask));
 
   const select = (options, value, onchange, label) =>
@@ -77,19 +82,22 @@ export async function showCosts(ctx) {
         options.map(([v, t]) => h("option", { value: v, selected: v === value }, t))));
 
   async function load() {
-    const [r, c, j] = await Promise.all([
+    const [r, c, j, d] = await Promise.all([
       sb.from("runs").select("id,job_id,started_at,status,seconds,dollars,claude_calls,steps,pages,page_costs").order("started_at"),
       sb.from("learning_calls").select("kind,job_id,made_at,dollars,seconds"),
-      sb.from("jobs").select("id,builder,plan_name"),
+      sb.from("jobs").select("id,builder,plan_name,drive_job_id"),
+      sb.from("drive_jobs").select("id,name,builder"),
     ]);
-    for (const x of [r, c, j]) if (x.error) throw x.error;
-    const jobs = new Map(j.data.map((x) => [x.id, x]));
-    const builderOf = (id) => (id && jobs.get(id)?.builder) || "No job";
+    for (const x of [r, c, j, d]) if (x.error) throw x.error;
+    const jobs = new Map(j.data.map((x) => [x.id, x]));   // takeoffs (one per upload)
+    driveJobs = new Map(d.data.map((x) => [x.id, x]));    // jobs: the builder's job folders in Drive
+    const builderOf = (id) => (id && jobs.get(id)?.builder) || NO_TAKEOFF;
     const jobOf = (id) => (id && (jobs.get(id)?.plan_name || "").replace(/\.pdf$/i, "")) || "";
+    const driveJobOf = (id) => (id && jobs.get(id)?.drive_job_id) || null;
     entries = []; runs = [];
     for (const run of r.data) {
       const base = { at: new Date(run.started_at), task: "Takeoff runs", builder: builderOf(run.job_id),
-        job: jobOf(run.job_id), run: run.id };
+        job: jobOf(run.job_id), run: run.id, takeoff: run.job_id, driveJob: driveJobOf(run.job_id) };
       runs.push({ at: base.at, builder: base.builder, dollars: Number(run.dollars || 0), seconds: Number(run.seconds || 0),
         pagesRead: Number(run.pages?.read || 0), pageCosts: run.page_costs && Object.keys(run.page_costs).length ? run.page_costs : null });
       const steps = run.steps && Object.keys(run.steps).length ? run.steps : null;
@@ -99,7 +107,8 @@ export async function showCosts(ctx) {
     }
     for (const x of c.data)
       entries.push({ at: new Date(x.made_at), task: KIND_TASK[x.kind] || x.kind, step: "", builder: builderOf(x.job_id),
-        job: jobOf(x.job_id), run: null, dollars: Number(x.dollars || 0), calls: 1 });
+        job: jobOf(x.job_id), run: null, takeoff: x.job_id || null, driveJob: driveJobOf(x.job_id),
+        dollars: Number(x.dollars || 0), calls: 1 });
     paint();
   }
 
@@ -208,7 +217,7 @@ export async function showCosts(ctx) {
     byBuilder.replaceChildren(h("h2", {}, "By builder"),
       bs.length ? h("table", { class: "cost-table" },
         h("thead", {}, h("tr", {}, h("th", {}, "Builder"), h("th", { class: "num" }, "Cost"), h("th", { class: "num" }, "Runs"),
-          h("th", { class: "num" }, "Average run"), h("th", { class: "num wide-only" }, "Jobs"))),
+          h("th", { class: "num" }, "Average run"), h("th", { class: "num wide-only" }, "Takeoffs"))),
         h("tbody", {}, bs.map(([b, v]) => {
           const br = runsBy.get(b) || [];
           const runDollars = br.reduce((s, x) => s + x.dollars, 0);
@@ -216,7 +225,8 @@ export async function showCosts(ctx) {
             h("td", { class: "num" }, br.length ? money(runDollars / br.length) : "–"),
             h("td", { class: "num wide-only" }, String(new Set(v.map((x) => x.job).filter(Boolean)).size)));
         }))) : empty(),
-      h("p", { class: "small muted" }, "\u201cNo job\u201d is the rule chat on the Learning page, which isn't about one job."));
+      h("p", { class: "small muted" }, "The rule chat on the Learning page isn't about one takeoff, so it has its own line."));
+    paintJobs(xs);
 
     // date and task together
     byDateTask.replaceChildren(h("h2", {}, "By date and task"),
@@ -270,17 +280,51 @@ export async function showCosts(ctx) {
       h("p", { class: "small muted" }, "A page's figures are Claude's calls about that page: its overview, legend, close-ups and the checks of its marks, including checks that also look at an architectural sheet to place a mark. Calls about the whole set (planning the close-ups, matching labels across sheets, the missing-item check, describing past corrections) are under Whole set; its per-page figures spread it over every page read."),
       h("p", { class: "small muted" }, "Claude time adds up each call's own time. A run makes several calls at once, so this is more than the clock time shown above (run time per page read)."));
   }
+  // by job (the builder's job folder in Drive); a job can hold several takeoffs. Takeoffs with no job picked, and the
+  // rule chat, get lines of their own, so the table adds up to the total.
+  function paintJobs(xs) {
+    const total = sum(xs);
+    const cell = (v) => h("td", { class: "num" }, v);
+    const line = (cls, name, sub, v) => {
+      const runIds = new Set(v.filter((x) => x.run).map((x) => x.run));
+      const takeoffs = new Set(v.map((x) => x.takeoff).filter(Boolean));
+      const runDollars = v.filter((x) => x.run).reduce((s, x) => s + x.dollars, 0);
+      return h("tr", { class: cls }, h("td", {}, name, sub ? h("div", { class: "small muted" }, sub) : null),
+        cell(money(sum(v))), cell(String(takeoffs.size || "–")), cell(String(runIds.size || "–")),
+        cell(runIds.size ? money(runDollars / runIds.size) : "–"), h("td", { class: "wide-only bar-cell" }, bar(sum(v), total)));
+    };
+    const linked = [...groupBy(xs.filter((x) => x.driveJob), (x) => x.driveJob)].sort((a, b) => sum(b[1]) - sum(a[1]));
+    const rows = linked.map(([id, v]) => {
+      const dj = driveJobs.get(id);
+      return line("", dj?.name || "A job no longer in Drive", state.builder ? "" : dj?.builder || v[0].builder, v);
+    });
+    const loose = xs.filter((x) => !x.driveJob && x.takeoff);
+    if (loose.length) {
+      rows.push(line("cost-task", "No job picked", "", loose));
+      for (const [, v] of [...groupBy(loose, (x) => x.takeoff)].sort((a, b) => sum(b[1]) - sum(a[1])))
+        rows.push(line("cost-step", v[0].job || "A takeoff", state.builder ? "" : v[0].builder, v));
+    }
+    const chat = xs.filter((x) => !x.takeoff);
+    if (chat.length) rows.push(line("cost-task", NO_TAKEOFF, "", chat));
+    byJob.replaceChildren(h("h2", {}, "By job"),
+      h("p", { class: "small muted" }, "A job is the builder's job folder in Drive; it can hold several takeoffs, test copies included. Takeoffs uploaded before jobs came from Drive, or left without one, are under No job picked."),
+      xs.length ? h("table", { class: "cost-table" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Job"), h("th", { class: "num" }, "Cost"), h("th", { class: "num" }, "Takeoffs"),
+          h("th", { class: "num" }, "Runs"), h("th", { class: "num" }, "Average run"), h("th", { class: "wide-only" }, ""))),
+        h("tbody", {}, rows),
+        h("tfoot", {}, h("tr", {}, h("td", {}, "Total"), cell(money(total)), h("td", {}), h("td", {}), h("td", {}), h("td", { class: "wide-only" })))) : empty());
+  }
   const order = (step) => { const i = STEP_ORDER.indexOf(step); return i < 0 ? 99 : i; };
   const tile = (label, value) => h("div", { class: "cost-tile" }, h("div", { class: "small muted" }, label), h("div", { class: "cost-value" }, value));
 
   function downloadCsv() {
     const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
-    const lines = [["date", "time", "task", "step", "builder", "job", "run", "dollars", "claude calls"].join(",")];
+    const lines = [["date", "time", "task", "step", "builder", "job", "takeoff", "run", "dollars", "claude calls"].join(",")];
     for (const x of entries.filter(keep).sort((a, b) => a.at - b.at)) {
       const d = x.at;
       const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       lines.push([date, q(d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), q(x.task), q(x.step), q(x.builder),
-        q(x.job), x.run ?? "", x.dollars.toFixed(4), x.calls].join(","));
+        q(driveJobs.get(x.driveJob)?.name || ""), q(x.job), x.run ?? "", x.dollars.toFixed(4), x.calls].join(","));
     }
     const a = h("a", { href: URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" })),
       download: `takeoff costs ${new Date().toISOString().slice(0, 10)}.csv` });
