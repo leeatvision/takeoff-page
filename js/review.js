@@ -8,9 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261221232050";
-import { ruleChat, suggestions } from "./teach.js?v=20261221232050";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261221232050";
+import { icon } from "./icons.js?v=20261222131847";
+import { ruleChat, suggestions } from "./teach.js?v=20261222131847";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222131847";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -166,7 +166,7 @@ export async function showReview(ctx, jobId, startPage) {
   doneBtn.addEventListener("click", () => doneReviewing());
   const doneNote = h("p", { class: "review-note", hidden: true });
   // Grouped toolbar (Lee, 2026-12-20: easier to read): the sheet, the editing tools, flags, then status and the two
-  // finishing actions. On phones the tools scroll sideways as icon buttons.
+  // finishing actions. On phones the tools are icon buttons that wrap onto a second line.
   const toolbar = h("div", { class: "rv-bar" },
     h("div", { class: "rv-group rv-nav" },
       h("a", { class: "icon-btn", href: `#/job/${jobId}`, title: "Back to the job", "aria-label": "Back to the job" }, icon("back")),
