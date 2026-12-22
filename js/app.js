@@ -1,19 +1,20 @@
 // Takeoff page (milestone 1: light skeleton, ADR 0047; milestone 3: review, js/review.js;
 // milestone 4: learning, js/learning.js; costs, js/costs.js).
-// Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, download the marked PDF, then
-// review and edit the marks and download the edited PDF.
+// Sign in, upload a whole plan set, untick sheets, see the estimate, press Run, save the marked PDF, then
+// review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222224613";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222225624";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222224613";
-import { showReview } from "./review.js?v=20261222224613";
-import { showLibrary } from "./library.js?v=20261222224613";
-import { estimateRun } from "./estimate.js?v=20261222224613";
-import { showLearning } from "./learning.js?v=20261222224613";
-import { showCosts } from "./costs.js?v=20261222224613";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222224613";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222224613";
+import { icon } from "./icons.js?v=20261222225624";
+import { showReview } from "./review.js?v=20261222225624";
+import { showLibrary } from "./library.js?v=20261222225624";
+import { estimateRun } from "./estimate.js?v=20261222225624";
+import { showLearning } from "./learning.js?v=20261222225624";
+import { showCosts } from "./costs.js?v=20261222225624";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222225624";
+import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222225624";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222225624";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -287,7 +288,7 @@ async function showHome() {
     } catch (e) { markedMsg.replaceChildren(h("div", { class: "error" }, e.message || String(e))); }
   });
   const reopen = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, icon("download", 16), "Keep editing a marked PDF")),
-    h("p", { class: "small muted" }, "Upload a marked or edited PDF you downloaded earlier. Its marks become the job's marks again; any changes made to it in another program are saved as corrections."),
+    h("p", { class: "small muted" }, "Upload a marked or edited PDF you saved earlier. Its marks become the job's marks again; any changes made to it in another program are saved as corrections."),
     marked, markedMsg);
   main.classList.remove("wide");
   main.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Takeoffs"),
@@ -611,14 +612,17 @@ function resultBlock(job, run) {
   parts.push(h("p", {}, job.message || ""));
   if (job.outputs && job.outputs.length) {
     const review = h("a", { class: "button primary", href: `#/job/${job.id}/review` }, "Review and edit marks");
-    const btn = h("button", {}, "Download the run's marked PDF");
-    btn.addEventListener("click", () => downloadMarked(job, btn));
+    const btn = h("button", {}, "Save the run's marked PDF");
+    btn.addEventListener("click", () => saveMarked(job, btn));
     parts.push(h("div", { class: "row" }, review, btn));
     if (job.edited_outputs?.length) {
-      const ed = h("button", {}, "Download the last edited PDF");
-      ed.addEventListener("click", () => downloadMarked({ ...job, outputs: job.edited_outputs }, ed, "edited"));
+      const ed = h("button", {}, "Save the last edited PDF");
+      ed.addEventListener("click", () => saveMarked({ ...job, outputs: job.edited_outputs }, ed, "edited"));
       parts.at(-1).append(ed);
     }
+    const saves = h("div");
+    driveSaves({ sb, h }, job.id, when).then((el) => el && saves.replaceChildren(el));
+    parts.push(saves);
     if (job.marks_status === "loading") parts.push(h("div", { class: "notice" }, "Reading marks back for editing on GitHub (about a minute)…"));
     if (job.edit_message && job.marks_status !== "loading") parts.push(h("p", { class: "small muted" }, job.edit_message));
   }
@@ -702,22 +706,28 @@ export async function joinPdfs(parts) {
   return whole.save({ useObjectStreams: true });
 }
 
-// Today's date where the person is, as 2026-12-18, for the downloaded file's name (Lee).
+// Today's date where the person is, as 2026-12-18, for the saved file's name (Lee).
 function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-async function downloadMarked(job, btn, word = "marked") {
-  const choice = await askPages(h);  // all pages, ticked pages or marked-up pages (Lee, 2026-12-21)
-  if (!choice) return;
+async function saveMarked(job, btn, word = "marked") {
+  let changed = false;  // the page's Job field or list of saves is out of date
+  // which pages, and to the job in Drive or as a download
+  const ask = await askSave({ sb, h, toast }, job, () => { changed = true; }).catch((e) => fail("Save", e));
+  if (!ask) return changed ? route() : undefined;
+  const { choice, to } = ask;
   btn.disabled = true; const label = btn.textContent; btn.textContent = "Preparing…";
   try {
     const [parts, list] = await Promise.all([fetchParts(job.outputs), pageList(sb, BUCKET, job.id, word)]);
     const { bytes, whole } = await pickPages(parts, list, choice, joinPdfs);
-    savePdf(bytes, `${job.plan_name.replace(/\.pdf$/i, "")} - ${word}${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`);
+    const name = `${job.plan_name.replace(/\.pdf$/i, "")} - ${word}${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`;
+    if (to === "drive") { await saveToDrive({ sb, toast }, job, bytes, name); changed = true; }
+    else savePdf(bytes, name);
     if (whole) toast("This PDF was made before page choices: it holds the ticked sheets. A new run or edit gives the choices.", 7000);
-  } catch (e) { fail("Download failed", e); }
+  } catch (e) { fail("Save failed", e); }
   btn.disabled = false; btn.textContent = label;
+  if (changed && location.hash === `#/job/${job.id}`) route();
 }
 function savePdf(bytes, name) {
   const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), download: name });
