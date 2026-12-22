@@ -474,3 +474,11 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 .tag-pick { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; margin: 0; border-bottom: 1px solid #eef0f3; min-height: 44px; }
 .tag-pick input { margin-top: 3px; flex: none; width: 20px; height: 20px; }
 .tag-pick span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Note highlights on the review sheet (Lee, 2026-12-22): under the marks, colour by kind, tap to pick. */
+.rv-marks .hl rect { opacity: .38; mix-blend-mode: multiply; cursor: pointer; }
+.rv-marks .hl.sel rect { opacity: .6; stroke: #1d4fa8; stroke-width: calc(2px / var(--zoom, 1)); stroke-dasharray: 4 2; }
+.rv-viewer.hl-mode { cursor: crosshair; }
+.hl-kinds { flex-wrap: wrap; gap: 6px; }
+.hl-kinds button.on { outline: 2px solid #1d4fa8; }
+.hl-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; border: 1px solid rgba(0,0,0,.2); }

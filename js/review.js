@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222204255";
-import { ruleChat, suggestions } from "./teach.js?v=20261222204255";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222204255";
-import { arrange } from "./spacing.js?v=20261222204255";
+import { icon } from "./icons.js?v=20261222205240";
+import { ruleChat, suggestions } from "./teach.js?v=20261222205240";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222205240";
+import { arrange } from "./spacing.js?v=20261222205240";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -141,6 +141,14 @@ export async function showReview(ctx, jobId, startPage) {
       from += 1000;
     }
   }
+  // Note highlights (Lee, 2026-12-22): the run's, read from its marked PDF, and ones people drew; removed ones stay as rows.
+  const hls = new Map(); // id -> row
+  {
+    const { data, error } = await sb.from("highlights").select("*").eq("job_id", jobId);
+    if (error) console.warn("highlights", error); else data.forEach((x) => hls.set(x.id, x));
+  }
+  const HL_COLOURS = { electrical: "#ffeb00", lighting: "#ffb34d", "low voltage": "#73d9ff" };
+  const HL_NAMES = [["electrical", "Electrical"], ["lighting", "Lighting"], ["low voltage", "Low voltage"]];
   const readPages = s.data.filter((r) => r.status === "read").map((r) => r.page);
   const markPages = [...new Set([...marks.values()].map((m) => m.page))];
   const pages = [...new Set([...readPages, ...markPages])].sort((a, b) => a - b);
@@ -148,7 +156,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   const state = {
     page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
-    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, showNums: !!localStorage.getItem("takeoff.showNums"), undo: [], busy: 0,
+    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, hlMode: false, hl: null, showNums: !!localStorage.getItem("takeoff.showNums"), undo: [], busy: 0,
     view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
   };
 
@@ -164,6 +172,8 @@ export async function showReview(ctx, jobId, startPage) {
   // "Select several" (Lee, phone): each tap adds or takes away a mark, dragging still moves the sheet, and a bar on
   // the sheet offers the changes for all picked marks. Shift-click does the same on a computer.
   const multiBtn = h("button", { title: "Tap marks to pick several, then change or delete them together", onclick: () => setMulti(!state.multi) }, ...tb("tap", "Select several"));
+  // Highlight a note (Lee, 2026-12-22): drag a box over the words; tap a highlight to remove it.
+  const hlBtn = h("button", { title: "Highlight a note: drag a box over it. Tap a highlight to remove it.", onclick: () => setHlMode(!state.hlMode) }, ...tb("highlighter", "Highlight"));
   const undoBtn = h("button", { title: "Undo your last change (Ctrl+Z)", onclick: () => undo() }, ...tb("undo", "Undo"));
   const fitBtn = h("button", { title: "Fit the sheet", onclick: () => { fit(); } }, ...tb("fit", "Fit"));
   // Mark numbers on the sheet (Lee): each mark's number (M12, F3) beside it, on or off, remembered on this device.
@@ -187,7 +197,7 @@ export async function showReview(ctx, jobId, startPage) {
     h("div", { class: "rv-group rv-nav" },
       h("a", { class: "icon-btn", href: `#/job/${jobId}`, title: "Back to the job", "aria-label": "Back to the job" }, icon("back")),
       h("div", { class: "seg" }, prevBtn, sheetSel, nextBtn)),
-    h("div", { class: "rv-group rv-tools" }, h("div", { class: "seg" }, addBtn, multiBtn, boxBtn), h("div", { class: "seg" }, undoBtn, fitBtn, numBtn),
+    h("div", { class: "rv-group rv-tools" }, h("div", { class: "seg" }, addBtn, multiBtn, boxBtn, hlBtn), h("div", { class: "seg" }, undoBtn, fitBtn, numBtn),
       h("div", { class: "seg seg-flags" }, prevFlagBtn, h("span", { class: "seg-label" }, icon("flag", 16), h("span", { class: "tb-label" }, "Flags")), flagBtn), filterBar),
     h("div", { class: "rv-group rv-actions" }, h("span", { class: "rv-status" }, saving, people, dlMsg), doneBtn, dlBtn));
 
@@ -330,6 +340,14 @@ export async function showReview(ctx, jobId, startPage) {
   }
   function paint() {
     layer.replaceChildren(); paintMultiBar(); space();
+    for (const x of hls.values()) {  // under the marks
+      if (x.page !== state.page || x.deleted) continue;
+      const g = svg("g", { class: "hl" + (state.hl === x.id ? " sel" : ""), "data-hl": x.id });
+      for (const [x0, y0, x1, y1] of x.rects || []) {
+        g.append(svg("rect", { x: x0 - 1, y: y0 - 1, width: x1 - x0 + 2, height: y1 - y0 + 2, fill: HL_COLOURS[x.category] || "#ffeb00" }));
+      }
+      layer.append(g);
+    }
     for (const m of shown()) {
       const spot = spots.get(m.id), at = drawnAt(m);
       const tool = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
@@ -355,6 +373,15 @@ export async function showReview(ctx, jobId, startPage) {
   function paintSide() {
     paintMarkList();
     const sel = [...state.selected].map((id) => marks.get(id)).filter((m) => m && !m.deleted);
+    const hl = state.hl && hls.get(state.hl);
+    if (hl && !hl.deleted && !sel.length) {
+      selBox.replaceChildren(h("h2", { class: "row" }, icon("highlighter", 16), "Note highlight"),
+        h("dl", { class: "kv small" }, h("dt", {}, "Kind"), h("dd", {}, (HL_NAMES.find(([k]) => k === hl.category) || [0, hl.category])[1]),
+          h("dt", {}, "Words"), h("dd", {}, hl.words || "(none written)"),
+          h("dt", {}, "From"), h("dd", {}, hl.source === "run" ? "the run" : `added by ${hl.added_by}`)),
+        h("div", { class: "row", style: "margin-top:12px" }, h("button", { onclick: () => removeHighlight(hl) }, "Remove highlight")));
+      paintCounts(); paintFlags(); return;
+    }
     if (!sel.length) {
       selBox.replaceChildren(h("div", { class: "card-head" }, h("h2", {}, icon("pointer", 16), "Pick a mark")),
         h("ul", { class: "tips small muted" }, h("li", {}, "Tap a mark to see what it is."), h("li", {}, "Select several or Box select to change many at once."),
@@ -520,7 +547,12 @@ export async function showReview(ctx, jobId, startPage) {
   }
   // The bar on the sheet while picking several: how many, and what to do with them.
   // The phone's "Esc" (Lee): leave add mode or "Select several" from the bar on the sheet or the toolbar button.
-  function stopModes() { state.adding = null; state.multi = false; state.boxMode = false; paint(); paintTools(); }
+  function stopModes() { state.adding = null; state.multi = false; state.boxMode = false; state.hlMode = false; paint(); paintTools(); }
+  function setHlMode(on) {
+    state.hlMode = on;
+    if (on) { state.adding = null; state.boxMode = false; state.multi = false; state.selected.clear(); }
+    paint(); paintTools();
+  }
   function paintMultiBar() {
     multiBar.hidden = !state.multi && !state.adding;
     if (state.adding) {
@@ -546,10 +578,13 @@ export async function showReview(ctx, jobId, startPage) {
     addBtn.classList.toggle("on", !!state.adding);
     addBtn.replaceChildren(...(state.adding ? [toolIcon(state.adding, 16), h("span", { class: "tb-label" }, `Adding ${state.adding.code || "flag"} · stop`)] : tb("plus", "Add mark")));
     boxBtn.classList.toggle("on", state.boxMode);
+    hlBtn.classList.toggle("on", state.hlMode);
     multiBtn.classList.toggle("on", state.multi);
     numBtn.classList.toggle("on", state.showNums);
     multiBtn.replaceChildren(...tb("tap", state.multi ? "Select several: on" : "Select several"));
     viewer.classList.toggle("adding", !!state.adding);
+    viewer.classList.toggle("hl-mode", state.hlMode);
+    hlBtn.replaceChildren(...tb("highlighter", state.hlMode ? "Highlight: on" : "Highlight"));
     undoBtn.disabled = !state.undo.length;
   }
 
@@ -681,6 +716,82 @@ export async function showReview(ctx, jobId, startPage) {
         h("div", { class: "row" }, save, h("button", { onclick: close }, "Cancel"))));
     document.body.append(overlay);
   }
+  // ---------- note highlights ----------
+  // The page's own text under a box, for the highlight's words (the PDF keeps them as the highlight's note).
+  async function wordsIn([x0, y0, x1, y1]) {
+    try {
+      const vp = state.pdfPage.getViewport({ scale: 1 });
+      const tc = await state.pdfPage.getTextContent();
+      const hits = [];
+      for (const it of tc.items) {
+        if (!it.str?.trim()) continue;
+        const [a, b] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+        if (a >= x0 - 2 && a <= x1 + 2 && b >= y0 - 2 && b <= y1 + 4) hits.push({ a, b, s: it.str });
+      }
+      hits.sort((p, q) => (Math.abs(p.b - q.b) > 3 ? p.b - q.b : p.a - q.a));
+      return hits.map((x) => x.s.trim()).join(" ").replace(/\s+/g, " ").slice(0, 1000);
+    } catch { return ""; }
+  }
+  async function newHighlight(rect) {
+    const found = await wordsIn(rect);
+    let overlay;
+    const close = () => overlay.remove();
+    const words = h("textarea", { rows: 3, style: "width:100%;max-width:none", placeholder: "The note's words (optional)" }, found);
+    let category = "electrical";
+    const kinds = h("div", { class: "row hl-kinds" }, HL_NAMES.map(([k, name]) => {
+      const b = h("button", { class: k === category ? "on" : "", onclick: () => { category = k; kinds.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); } },
+        h("span", { class: "hl-swatch", style: `background:${HL_COLOURS[k]}` }), name);
+      return b;
+    }));
+    const save = h("button", { class: "primary", onclick: async () => {
+      close();
+      const row = { id: crypto.randomUUID(), job_id: jobId, page: state.page, rects: [rect], look: rect[3] - rect[1] > 24 ? "tint" : "highlight",
+        category, words: words.value.trim(), source: "added", added_by: me, updated_by: me };
+      hls.set(row.id, { ...row, deleted: false, updated_at: new Date().toISOString() }); paint();
+      await saveHighlight("add highlight", row, null, { ...pick(row), deleted: false }, async () => {
+        const { error } = await sb.from("highlights").insert(row); if (error) throw error;
+      });
+    } }, "Add highlight");
+    overlay = h("div", { class: "modal", onpointerdown: (e) => { if (e.target === overlay) close(); } },
+      h("div", { class: "card modal-card" },
+        h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, "New note highlight"),
+          h("button", { class: "link", onclick: close }, "Close")),
+        h("p", { class: "small muted", style: "margin:0" }, "What kind of note is it?"), kinds,
+        h("label", {}, "Words of the note"), words,
+        h("div", { class: "row" }, save, h("button", { onclick: close }, "Cancel"))));
+    document.body.append(overlay);
+  }
+  const pick = (x) => ({ highlight_id: x.id, rects: x.rects, category: x.category, words: x.words, source: x.source });
+  function removeHighlight(x) {
+    state.hl = null;
+    setHighlight(x.id, true, "remove highlight");
+  }
+  // Removed or back: one row, one correction (unless undoing), drawn at once.
+  async function setHighlight(id, deleted, action) {
+    const x = hls.get(id);
+    if (!x) return;
+    const was = !!x.deleted;
+    Object.assign(x, { deleted, updated_by: me, updated_at: new Date().toISOString() }); paint();
+    const write = async () => {
+      const { error } = await sb.from("highlights").update({ deleted, updated_by: me, updated_at: x.updated_at }).eq("id", id);
+      if (error) throw error;
+    };
+    if (!action) { try { await write(); } catch (e) { fail("Couldn't save that change", e); } return; }
+    await saveHighlight(action, x, { ...pick(x), deleted: was }, deleted ? null : { ...pick(x), deleted: false }, write);
+  }
+  async function saveHighlight(action, x, before, after, write) {
+    const batch = crypto.randomUUID();
+    state.busy++; paintSaving();
+    try {
+      await write();
+      const { error } = await sb.from("corrections").insert({ job_id: jobId, mark_id: null, batch, action, page: x.page,
+        sheet: label(x.page), before, after, builder: job.builder });
+      if (error) throw error;
+      state.undo.push({ batch, hl: { id: x.id, deleted: !!before?.deleted || !before } });
+      loadLog();
+    } catch (e) { fail("Couldn't save that highlight; reload the page to see what was saved", e); }
+    finally { state.busy--; paintSaving(); paintTools(); }
+  }
   function retool(list, tool) {
     const changing = list.filter((m) => m.tool !== tool.subject);
     if (!changing.length) return;
@@ -695,6 +806,12 @@ export async function showReview(ctx, jobId, startPage) {
   async function undo() {
     const last = state.undo.pop();
     if (!last) return;
+    if (last.hl) {  // a highlight added (undo removes it) or removed (undo puts it back)
+      await setHighlight(last.hl.id, last.hl.deleted, null);
+      const { error } = await markUndone().eq("batch", last.batch);
+      if (error) fail("Couldn't mark the change undone", error);
+      toast("Undone."); loadLog(); return;
+    }
     const back = last.changes.map((c) => ({ mark: c.mark, after: c.add ? { deleted: true } : restoreOf(c.before) }));
     await commit("undo", back, { record: false });
     const { error } = await markUndone().eq("batch", last.batch);
@@ -752,6 +869,13 @@ export async function showReview(ctx, jobId, startPage) {
   const ACTION_WORDS = { add: "Added", delete: "Deleted", "resolve flag": "Resolved", move: "Moved", "change tool": "Changed" };
   function describe(rows) {
     const r = rows[0], n = rows.length;
+    if (r.action === "add highlight" || r.action === "remove highlight") {
+      const x = r.after || r.before || {};
+      const kind = (HL_NAMES.find(([k]) => k === x.category) || [0, x.category || ""])[1].toLowerCase();
+      const what = `${kind} highlight${x.words ? `: "${x.words.slice(0, 40)}${x.words.length > 40 ? "…" : ""}"` : ""}`;
+      const a = /^[aeiou]/.test(what) ? "an" : "a";
+      return r.action === "add highlight" ? `Added ${a} ${what}` : `Removed ${a} ${what}`;
+    }
     if (r.action === "change conditions") {
       const added = new Set(), removed = new Set();
       for (const x of rows) {
@@ -803,6 +927,8 @@ export async function showReview(ctx, jobId, startPage) {
   async function showChange(rows) {
     const page = rows[0].page;
     if (page !== state.page) await openPage(page);
+    const hid = (rows[0].after || rows[0].before)?.highlight_id;
+    state.hl = hid && hls.get(hid) && !hls.get(hid).deleted ? hid : null;
     state.selected = new Set(rows.map((r) => r.mark_id).filter((id) => marks.get(id) && !marks.get(id).deleted && marks.get(id).page === page));
     paint(); viewer.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -810,7 +936,12 @@ export async function showReview(ctx, jobId, startPage) {
   async function undoBatches(ids) {
     const rows = log.filter((r) => ids.includes(r.batch) && !r.undone_at).sort((a, b) => (a.made_at < b.made_at ? 1 : -1));
     const back = [], skipped = [], seen = new Set();
-    for (const r of rows) {
+    for (const r of rows.filter((r) => r.action.endsWith("highlight"))) {
+      const id = (r.after || r.before)?.highlight_id, x = id && hls.get(id);
+      if (!x) { skipped.push(r); continue; }
+      await setHighlight(id, r.action === "add highlight", null);
+    }
+    for (const r of rows.filter((r) => !r.action.endsWith("highlight"))) {
       const m = marks.get(r.mark_id);
       if (!m || seen.has(m.id)) { if (!m) skipped.push(r); continue; }
       const now = snap(m);
@@ -877,6 +1008,7 @@ export async function showReview(ctx, jobId, startPage) {
     const pan = ev.button === 1 || spaceDown;
     if (pan) { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view } }; }
     else if (state.adding) { drag = { kind: "add", x: ev.clientX, y: ev.clientY, at }; }
+    else if (state.hlMode) { drag = { kind: "hlbox", x: ev.clientX, y: ev.clientY, at }; }
     else if (g) {
       const id = g.dataset.id;
       if (state.multi && !(ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
@@ -890,7 +1022,7 @@ export async function showReview(ctx, jobId, startPage) {
       if (!state.selected.has(id)) { state.selected = new Set([id]); paint(); }
       drag = { kind: "move", x: ev.clientX, y: ev.clientY, at, start: [...state.selected].map((k) => marks.get(k)).filter(Boolean).map((m) => ({ m, x: Number(m.x), y: Number(m.y) })) };
     } else if (ev.shiftKey || state.boxMode) { drag = { kind: "box", x: ev.clientX, y: ev.clientY, at, add: ev.shiftKey && !state.boxMode ? new Set(state.selected) : new Set(ev.shiftKey ? state.selected : []) }; }
-    else { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view }, click: true }; }
+    else { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view }, click: true, hl: ev.target.closest?.("g.hl")?.dataset.hl }; }
     viewer.setPointerCapture(ev.pointerId);
     ev.preventDefault();
   });
@@ -921,7 +1053,7 @@ export async function showReview(ctx, jobId, startPage) {
         p.m.x = round1(p.x + (one ? sx : 0) + dx / s); p.m.y = round1(p.y + (one ? sy : 0) + dy / s);
         layer.querySelector(`g[data-id="${p.m.id}"]`)?.setAttribute("transform", `translate(${p.m.x + (one ? 0 : sx)} ${p.m.y + (one ? 0 : sy)})`);
       }
-    } else if (drag.kind === "box") {
+    } else if (drag.kind === "box" || drag.kind === "hlbox") {
       const r = viewer.getBoundingClientRect();
       Object.assign(band.style, { left: `${Math.min(drag.x, ev.clientX) - r.left}px`, top: `${Math.min(drag.y, ev.clientY) - r.top}px`,
         width: `${Math.abs(dx)}px`, height: `${Math.abs(dy)}px` });
@@ -938,6 +1070,18 @@ export async function showReview(ctx, jobId, startPage) {
     if (lift(ev)) return;
     const d = drag; drag = null;
     if (!d) return;
+    if (d.kind === "pan" && d.click && !d.moved && d.hl && !d.toggle) {  // a tap on a highlight picks it
+      state.selected.clear(); state.hl = d.hl; paint(); return;
+    }
+    if (d.kind === "pan" && d.click && !d.moved && state.hl) { state.hl = null; paint(); }
+    if (d.kind === "hlbox") {
+      band.hidden = true;
+      const b = toSheet(ev);
+      const r = [Math.min(d.at.x, b.x), Math.min(d.at.y, b.y), Math.max(d.at.x, b.x), Math.max(d.at.y, b.y)].map(round1);
+      if (r[2] - r[0] < 4 || r[3] - r[1] < 2) { toast("Drag a box over the note's words to highlight it."); return; }
+      newHighlight(r);
+      return;
+    }
     if (d.kind === "pan" && d.click && !d.moved && d.toggle) {
       if (state.selected.has(d.toggle)) state.selected.delete(d.toggle); else state.selected.add(d.toggle);
       paint();
@@ -975,7 +1119,7 @@ export async function showReview(ctx, jobId, startPage) {
   viewer.addEventListener("keydown", (ev) => {
     if (ev.target !== viewer) return;
     if (ev.key === " ") { spaceDown = true; ev.preventDefault(); }
-    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; state.multi = false; paint(); paintTools(); }
+    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; state.multi = false; state.hlMode = false; state.hl = null; paint(); paintTools(); }
     if ((ev.key === "Delete" || ev.key === "Backspace") && state.selected.size) { ev.preventDefault(); remove([...state.selected].map((k) => marks.get(k)).filter(Boolean)); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(shown().map((m) => m.id)); paint(); }
@@ -1007,6 +1151,15 @@ export async function showReview(ctx, jobId, startPage) {
       heardTimer = setTimeout(() => { toast(`${row.updated_by} changed ${heard} mark${heard > 1 ? "s" : ""}.`); heard = 0; loadLog(); }, 800);
     }
     if (row.page === state.page) paint(); else paintSide();
+  });
+  channel.on("postgres_changes", { event: "*", schema: "takeoff", table: "highlights", filter: `job_id=eq.${jobId}` }, (msg) => {
+    const row = msg.new;
+    if (!row?.id) return;
+    const had = hls.get(row.id);
+    if (had && had.deleted === row.deleted && had.updated_at === row.updated_at) return;
+    hls.set(row.id, { ...(had || {}), ...row });
+    if (row.updated_by !== me) loadLog();
+    if (row.page === state.page) paint();
   });
   channel.on("presence", { event: "sync" }, () => {
     const others = Object.keys(channel.presenceState()).filter((k) => k !== me);
@@ -1056,7 +1209,7 @@ export async function showReview(ctx, jobId, startPage) {
       const fresh = await sb.from("jobs").select("edit_status,edited_at,edited_outputs,edit_message").eq("id", jobId).maybeSingle();
       if (fresh.error) throw fresh.error;
       job = { ...job, ...fresh.data };
-      const last = [...marks.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
+      const last = [...marks.values(), ...hls.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
       // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes, and one
       // with a lower LAYOUT has an older look: draw it again.
       const had = await pageList(sb, ctx.BUCKET, jobId, "edited");
