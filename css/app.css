@@ -444,3 +444,11 @@ select, input, textarea, .cost-pick { max-width: 100%; }
   .cost-table th, .cost-table td { padding: 8px 3px; font-size: 12px; }
   .cost-table th { font-size: 10px; letter-spacing: 0; }
 }
+
+/* Job picker (js/drivejobs.js) */
+.job-pick-row, .job-edit { display: flex; gap: 8px; align-items: center; max-width: 520px; }
+.job-pick-row select { flex: 1; min-width: 0; }
+.job-pick-row button, .job-edit button { flex: none; }
+.job-edit { flex-wrap: wrap; margin-top: 8px; }
+.job-edit input { flex: 1 1 260px; min-width: 0; }
+.job-pick-row [hidden], .job-edit[hidden] { display: none; }
