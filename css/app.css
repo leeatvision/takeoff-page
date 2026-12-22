@@ -187,7 +187,7 @@ table.scores td.num { white-space: nowrap; }
 .cost-controls { align-items: flex-end; }
 .cost-pick { margin: 0; }
 .cost-pick select { width: auto; display: block; margin-top: 4px; }
-.cost-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.cost-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .cost-tile { background: #f7f8fa; border-radius: 6px; padding: 10px 12px; }
 .cost-value { font-size: 22px; font-weight: 700; margin-top: 2px; }
 .cost-table th.num, .cost-table td.num { text-align: right; white-space: nowrap; }

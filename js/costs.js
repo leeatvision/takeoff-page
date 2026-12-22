@@ -19,6 +19,7 @@ const STEPS = [
   ["ceilings", "Ceiling heights and slopes"],
   ["switches", "Switch close-ups"],
   ["second_look", "Second look (self-check)"],
+  ["verify", "Close-up check"],
   ["missing", "Missing-item check"],
   ["notes", "Notes"],
 ];
@@ -27,6 +28,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const STEP_NAME = Object.fromEntries(STEPS);
 const STEP_ORDER = [...new Set(STEPS.map((s) => s[1]))];
 const WHOLE_RUN = "Whole runs (before Dec 20)";
+
+// page types as the overview reads them (KINDS in the engine's app/reading.py)
+const KIND_NAME = {
+  "electrical plan": "Electrical plans", "lighting plan or reflected ceiling plan": "Lighting / RCP plans",
+  "power plan": "Power plans", "floor plan": "Floor plans", "site or landscape plan": "Site plans",
+  "notes or cover": "Notes and cover sheets", "elevations, sections or details": "Elevations, sections, details",
+  "structural": "Structural", "mechanical or plumbing": "Mechanical / plumbing", "other": "Other",
+};
+const ELEC_NAMES = new Set(["Electrical plans", "Lighting / RCP plans", "Power plans"]);
+const PAGE_GROUPS = [[true, "Electrical / RCP pages"], [false, "Other pages"]];
 
 const PERIODS = [
   ["month", "This month"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["year", "This year"], ["all", "All time"],
@@ -41,13 +52,14 @@ export async function showCosts(ctx) {
 
   const state = { period: "30", group: "day", builder: "" };
   let entries = [];   // one per task (or run step): { at, task, step, builder, job, run, dollars, calls }
-  let runs = [];      // one per run: { at, builder, dollars, seconds }
+  let runs = [];      // one per run: { at, builder, dollars, seconds, pagesRead, pageCosts }
 
   const controls = h("div", { class: "row cost-controls" });
   const totals = h("div", { class: "cost-totals" });
   const byDate = h("div");
   const byTask = h("div");
   const byBuilder = h("div");
+  const byPage = h("div");
   const byDateTask = h("div");
   main.replaceChildren(
     h("div", { class: "card" }, h("h1", {}, "Costs"),
@@ -55,6 +67,7 @@ export async function showCosts(ctx) {
       controls, totals),
     h("div", { class: "card" }, byDate),
     h("div", { class: "card" }, byTask),
+    h("div", { class: "card" }, byPage),
     h("div", { class: "card" }, byBuilder),
     h("div", { class: "card" }, byDateTask));
 
@@ -65,7 +78,7 @@ export async function showCosts(ctx) {
 
   async function load() {
     const [r, c, j] = await Promise.all([
-      sb.from("runs").select("id,job_id,started_at,status,seconds,dollars,claude_calls,steps").order("started_at"),
+      sb.from("runs").select("id,job_id,started_at,status,seconds,dollars,claude_calls,steps,pages,page_costs").order("started_at"),
       sb.from("learning_calls").select("kind,job_id,made_at,dollars,seconds"),
       sb.from("jobs").select("id,builder,plan_name"),
     ]);
@@ -77,7 +90,8 @@ export async function showCosts(ctx) {
     for (const run of r.data) {
       const base = { at: new Date(run.started_at), task: "Takeoff runs", builder: builderOf(run.job_id),
         job: jobOf(run.job_id), run: run.id };
-      runs.push({ at: base.at, builder: base.builder, dollars: Number(run.dollars || 0), seconds: Number(run.seconds || 0) });
+      runs.push({ at: base.at, builder: base.builder, dollars: Number(run.dollars || 0), seconds: Number(run.seconds || 0),
+        pagesRead: Number(run.pages?.read || 0), pageCosts: run.page_costs && Object.keys(run.page_costs).length ? run.page_costs : null });
       const steps = run.steps && Object.keys(run.steps).length ? run.steps : null;
       if (!steps) { entries.push({ ...base, step: WHOLE_RUN, dollars: Number(run.dollars || 0), calls: run.claude_calls || 0 }); continue; }
       for (const [k, s] of Object.entries(steps))
@@ -144,11 +158,16 @@ export async function showCosts(ctx) {
     const total = sum(xs);
     const runTotal = rs.reduce((s, x) => s + x.dollars, 0);
     const runSecs = rs.reduce((s, x) => s + x.seconds, 0);
+    const withPages = rs.filter((x) => x.pagesRead > 0);
+    const pagesRead = withPages.reduce((s, x) => s + x.pagesRead, 0);
     totals.replaceChildren(
       tile("Total", money(total)),
       tile("Takeoff runs", String(rs.length)),
       tile("Average run", rs.length ? money(runTotal / rs.length) : "–"),
-      tile("Average run time", rs.length ? mins(runSecs / rs.length) : "–"));
+      tile("Average run time", rs.length ? mins(runSecs / rs.length) : "–"),
+      tile("Cost per page read", pagesRead ? money(withPages.reduce((s, x) => s + x.dollars, 0) / pagesRead) : "–"),
+      tile("Run time per page read", pagesRead ? mins(withPages.reduce((s, x) => s + x.seconds, 0) / pagesRead) : "–"));
+    paintPages(rs);
 
     // by date
     const dates = [...groupBy(xs, (x) => bucket(x.at))].sort((a, b) => b[0] - a[0]);
@@ -210,6 +229,46 @@ export async function showCosts(ctx) {
         })),
         h("tfoot", {}, h("tr", {}, h("td", {}, "Total"),
           TASKS.map((k) => h("td", { class: "num" }, money0(sum(tasks.get(k) || [])))), h("td", { class: "num" }, h("b", {}, money(total))))))) : empty());
+  }
+  // cost and Claude time per page, electrical/RCP pages against the rest (runs from Dec 22, 2026 on)
+  function paintPages(rs) {
+    const split = rs.filter((x) => x.pageCosts);
+    const head = [h("h2", {}, "By page type"),
+      h("p", { class: "small muted" }, `Electrical and RCP pages against the rest. Only runs from Dec 22, 2026 on record this: ${split.length} of ${plural(rs.length, "run")} in this period.`)];
+    if (!split.length) return byPage.replaceChildren(...head, empty());
+    const pages = [], shared = { dollars: 0, seconds: 0 };
+    for (const r of split)
+      for (const [k, p] of Object.entries(r.pageCosts)) {
+        if (k === "set") { shared.dollars += Number(p.dollars || 0); shared.seconds += Number(p.seconds || 0); continue; }
+        pages.push({ electrical: !!p.electrical, kind: KIND_NAME[p.kind] || p.kind || "Not read", counted: !!p.counted,
+          dollars: Number(p.dollars || 0), seconds: Number(p.seconds || 0) });
+      }
+    const all = pages.reduce((s, x) => s + x.dollars, 0) + shared.dollars;
+    const row = (cls, name, xs) => {
+      const d = xs.reduce((s, x) => s + x.dollars, 0), t = xs.reduce((s, x) => s + x.seconds, 0);
+      return h("tr", { class: cls }, h("td", {}, name), h("td", { class: "num" }, String(xs.length)), h("td", { class: "num" }, money(d)),
+        h("td", { class: "num" }, xs.length ? money(d / xs.length) : "–"), h("td", { class: "num" }, xs.length ? mins(t / xs.length) : "–"),
+        h("td", { class: "wide-only bar-cell" }, bar(d, all)));
+    };
+    const rows = [];
+    for (const [elec, name] of PAGE_GROUPS) {
+      const g = pages.filter((x) => x.electrical === elec);
+      if (!g.length) continue;
+      rows.push(row("cost-task", name, g));
+      const kinds = [...groupBy(g, (x) => x.kind + (elec && !ELEC_NAMES.has(x.kind) ? " (electrical drawn)" : ""))]
+        .sort((a, b) => b[1].reduce((s, x) => s + x.dollars, 0) - a[1].reduce((s, x) => s + x.dollars, 0));
+      for (const [k, xs] of kinds) rows.push(row("cost-step", k, xs));
+    }
+    rows.push(h("tr", { class: "cost-task" }, h("td", {}, "Whole set"), h("td", { class: "num" }, "–"), h("td", { class: "num" }, money(shared.dollars)),
+      h("td", { class: "num" }, pages.length ? money(shared.dollars / pages.length) : "–"), h("td", { class: "num" }, pages.length ? mins(shared.seconds / pages.length) : "–"),
+      h("td", { class: "wide-only bar-cell" }, bar(shared.dollars, all))));
+    byPage.replaceChildren(...head,
+      h("table", { class: "cost-table" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Pages"), h("th", { class: "num" }, "Read"), h("th", { class: "num" }, "Cost"),
+          h("th", { class: "num" }, "Per page"), h("th", { class: "num" }, "Claude time / page"), h("th", { class: "wide-only" }, ""))),
+        h("tbody", {}, rows)),
+      h("p", { class: "small muted" }, "A page's figures are Claude's calls about that page: its overview, legend, close-ups and the checks of its marks, including checks that also look at an architectural sheet to place a mark. Calls about the whole set (planning the close-ups, matching labels across sheets, the missing-item check, describing past corrections) are under Whole set; its per-page figures spread it over every page read."),
+      h("p", { class: "small muted" }, "Claude time adds up each call's own time. A run makes several calls at once, so this is more than the clock time shown above (run time per page read)."));
   }
   const order = (step) => { const i = STEP_ORDER.indexOf(step); return i < 0 ? 99 : i; };
   const tile = (label, value) => h("div", { class: "cost-tile" }, h("div", { class: "small muted" }, label), h("div", { class: "cost-value" }, value));
