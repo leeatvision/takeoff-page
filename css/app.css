@@ -27,7 +27,7 @@ button:disabled { opacity: .5; cursor: default; }
 button.link { background: none; border: none; padding: 0; text-decoration: underline; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 20px; align-items: start; }
-@media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr); } }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
@@ -45,7 +45,7 @@ tbody tr:hover { background: #fafbfc; }
 .progress div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
 .notice { padding: 10px 12px; border-radius: 6px; background: #fff1dc; color: #6b3d00; margin: 10px 0; }
 .error { padding: 10px 12px; border-radius: 6px; background: #fde7e5; color: var(--bad); margin: 10px 0; }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2430; color: #fff;
@@ -95,7 +95,6 @@ a.button.primary { background: var(--accent); color: var(--accent-ink); border-c
 .rv-side { overflow: auto; padding: 12px; background: var(--bg); border-left: 1px solid var(--line); }
 .rv-card { padding: 14px; margin-bottom: 12px; }
 .rv-card h2 { font-size: 15px; gap: 8px; }
-.rv-card .kv { grid-template-columns: max-content 1fr; }
 .rv-card .kv dd { word-break: break-word; }
 .counts td { padding: 4px 6px; font-size: 13px; }
 .counts td.num { text-align: right; font-weight: 600; }
@@ -118,7 +117,7 @@ svg.icon { flex: none; vertical-align: middle; }
 .rv-filter button { padding: 3px 8px; }
 @media (max-width: 900px) {
   .rv { height: auto; }
-  .rv-body { grid-template-columns: 1fr; }
+  .rv-body { grid-template-columns: minmax(0, 1fr); }
   .rv-viewer { height: 70vh; }
   .rv-side { border-left: none; border-top: 1px solid var(--line); }
   .rv-bar .rv-gap { display: none; }
@@ -176,8 +175,8 @@ ul.rules li.rule-row { display: flex; gap: 10px; align-items: flex-start; paddin
 ul.rules li.rule-row.off, ul.rules li.rule-row.rejected { color: var(--grey); }
 ul.rules .switch { margin: 2px 0 0; }
 ul.rules .switch input { width: 20px; height: 20px; }
-.trend { display: flex; gap: 6px; align-items: flex-end; height: 120px; padding: 6px 0 0; margin-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.trend-col { flex: 0 0 34px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.trend { display: flex; gap: 6px; flex-wrap: wrap; row-gap: 10px; padding: 6px 0 0; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.trend-col { flex: 0 0 34px; height: 114px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .trend-bar { width: 22px; background: var(--ok); border-radius: 3px 3px 0 0; }
 .trend-pct { font-size: 11px; color: var(--muted); margin-top: 2px; }
 table.scores td.num { white-space: nowrap; }
@@ -198,7 +197,6 @@ table.scores td.num { white-space: nowrap; }
 .bar-cell { width: 35%; }
 .cost-bar { height: 10px; background: #eef0f3; border-radius: 5px; overflow: hidden; }
 .cost-bar div { height: 100%; background: #1d4fa8; }
-.cost-wide { overflow-x: auto; }
 @media (max-width: 700px) {
   .cost-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cost-value { font-size: 19px; }
@@ -322,7 +320,7 @@ ul.tips { margin: 0; padding-left: 18px; } ul.tips li { padding: 2px 0; }
 .count-foot > div { flex: 1; background: var(--g50); border: 1px solid var(--g150); border-radius: var(--r-sm); padding: 8px 10px; }
 .count-foot b { display: block; font-size: 20px; color: var(--ink); line-height: 1.1; }
 .count-foot span { font-size: 12px; color: var(--g500); }
-ul.flags li.flag-row { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--g150); }
+ul.flags li.flag-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--g150); }
 ul.flags li.flag-row:last-child { border-bottom: none; }
 .ref-badge { font-size: 12px; font-weight: 700; color: #a32f2f; background: #fdeaea; border-radius: var(--r-sm); padding: 2px 6px; height: fit-content; }
 .flag-text { font-size: 14px; color: var(--ink); }
@@ -335,9 +333,8 @@ ul.flags li.flag-row:last-child { border-bottom: none; }
   .rv-nav { width: 100%; }
   .rv-nav .seg { flex: 1; min-width: 0; }
   .rv-nav .seg > select { flex: 1; min-width: 0; max-width: none; }
-  .rv-tools { width: 100%; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .rv-tools::-webkit-scrollbar { display: none; }
-  .rv-tools .seg { flex: none; }
+  .rv-tools { width: 100%; }
+  .rv-tools .seg, .rv-tools .seg > button:not(.icon-btn), .rv-tools .seg-label { flex: 1 1 auto; justify-content: center; }
   .rv-tools .seg > button:not(.icon-btn) { flex-direction: column; gap: 1px; min-height: 48px; padding: 4px 10px; font-size: 11px; }
   .rv-tools .seg-label { flex-direction: column; gap: 1px; font-size: 11px; }
   .rv-actions { width: 100%; margin-left: 0; }
@@ -362,7 +359,7 @@ ul.flags li.flag-row:last-child { border-bottom: none; }
 .card-head.pad { margin: 0; border-bottom: 1px solid var(--g150); }
 .home-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
 .home-grid .card { margin-bottom: 20px; }
-@media (max-width: 1000px) { .home-grid { grid-template-columns: 1fr; gap: 0; } .home-side { display: contents; } .home-side > form { order: -1; } .home-side > .card:last-child { order: 1; } }
+@media (max-width: 1000px) { .home-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } .home-side { display: contents; } .home-side > form { order: -1; } .home-side > .card:last-child { order: 1; } }
 ul.job-list { list-style: none; margin: 0; padding: 0; }
 ul.job-list li + li { border-top: 1px solid var(--g150); }
 ul.job-list a { display: flex; align-items: center; gap: 12px; padding: 14px 20px; color: inherit; text-decoration: none; }
@@ -423,9 +420,27 @@ button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18;
   padding: 12px 14px; min-height: 56px; }
 
 /* ---- The app page itself never zooms (Lee, 2026-12-21: zooming could push the bottom buttons off screen) ----
-   Panning still scrolls the page; the plan viewer and the full-screen sheet keep their own pinch zoom
+   Dragging still scrolls the page; the plan viewer and the full-screen sheet keep their own pinch zoom
    (touch-action: none, handled in code). Text boxes use 16px on touch screens so iPhone doesn't zoom into them. */
-html, body { touch-action: pan-x pan-y; }
+html, body { touch-action: pan-y; }  /* up and down only: nothing is wider than the screen (Lee, 2026-12-22) */
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px !important; }
+}
+
+/* ---- Nothing scrolls sideways, on any screen (Lee, 2026-12-22) ----
+   Long names wrap (a plan set's name is often one unbroken word), button groups wrap onto another line, and columns
+   may shrink to the screen. The clip is only a backstop: whatever is too wide still needs fixing, or it's cut off. */
+html, body { overflow-x: clip; }
+body { overflow-wrap: break-word; }
+h1, h2, a, dd, .row > *, .small, .flag-text, .chat-msg, .notice, .error { overflow-wrap: anywhere; min-width: 0; }
+button, .row > button, .pill, .count-badge { overflow-wrap: normal; }
+td.small { overflow-wrap: break-word; }  /* a mark's code stays whole in its narrow column */
+select, input, textarea, .cost-pick { max-width: 100%; }
+.rv-group { min-width: 0; }
+.rv-tools, .rv-filter, .flag-acts { flex-wrap: wrap; }
+.rv-tools .seg, .rv-filter { max-width: 100%; }
+@media (min-width: 901px) { .rv-tools .seg { flex: none; } }
+@media (max-width: 480px) {
+  .cost-table th, .cost-table td { padding: 8px 3px; font-size: 12px; }
+  .cost-table th { font-size: 10px; letter-spacing: 0; }
 }

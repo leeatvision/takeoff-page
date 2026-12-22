@@ -201,7 +201,7 @@ export async function showCosts(ctx) {
 
     // date and task together
     byDateTask.replaceChildren(h("h2", {}, "By date and task"),
-      dates.length ? h("div", { class: "cost-wide" }, h("table", { class: "cost-table" },
+      dates.length ? h("div", {}, h("table", { class: "cost-table" },
         h("thead", {}, h("tr", {}, h("th", {}, "Date"), TASKS.map((t) => h("th", { class: "num" }, SHORT_TASK[t])), h("th", { class: "num" }, "Total"))),
         h("tbody", {}, dates.map(([t, v]) => {
           const byT = groupBy(v, (x) => x.task);
