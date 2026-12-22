@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222213418";
-import { ruleChat, suggestions } from "./teach.js?v=20261222213418";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222213418";
-import { arrange } from "./spacing.js?v=20261222213418";
+import { icon } from "./icons.js?v=20261222214847";
+import { ruleChat, suggestions } from "./teach.js?v=20261222214847";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222214847";
+import { arrange } from "./spacing.js?v=20261222214847";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -694,12 +694,20 @@ export async function showReview(ctx, jobId, startPage) {
   // Condition tags (Lee, 2026-12-22): tick a tag to put it on every picked mark, untick to take it off them all.
   function editTags(list) {
     const has = (c) => list.filter((m) => (m.conditions || []).includes(c)).length;
-    const boxes = CONDITIONS.map((c) => {
+    // the library's tags A to Z, plus any tag already on these marks that the library no longer lists
+    const known = new Set(CONDITIONS.map((c) => c.condition));
+    const extra = [...new Set(list.flatMap((m) => m.conditions || []))].filter((c) => !known.has(c)).map((c) => ({ condition: c, tag: tagOf(c), means: "(no longer in the library)" }));
+    const all = [...CONDITIONS, ...extra].sort((a, b) => (a.tag || a.condition).localeCompare(b.tag || b.condition));
+    const boxes = all.map((c) => {
       const n = has(c.condition);
       const box = h("input", { type: "checkbox", checked: n === list.length });
       box.indeterminate = n > 0 && n < list.length;
       return { c, box, start: n === list.length ? "all" : n ? "some" : "none" };
     });
+    const rows = boxes.map(({ c, box }) => h("label", { class: "tag-pick", "data-find": `${c.tag} ${c.condition} ${c.means || ""}`.toLowerCase() },
+      box, h("span", {}, h("b", {}, c.tag), c.means ? h("span", { class: "small muted" }, ` ${c.means}`) : "")));
+    const find = boxes.length > 8 ? h("input", { type: "search", placeholder: "Find a tag…", style: "max-width:none",
+      oninput: (e) => { const q = e.target.value.trim().toLowerCase(); rows.forEach((r) => { r.hidden = !!q && !r.dataset.find.includes(q); }); } }) : null;
     let overlay;
     const close = () => overlay.remove();
     const save = h("button", { class: "primary" }, "Save tags");
@@ -727,8 +735,8 @@ export async function showReview(ctx, jobId, startPage) {
         h("p", { class: "small muted", style: "margin:0" }, list.length > 1
           ? "Tick to put a tag on all of them; untick to take it off all. A half-ticked box leaves each mark as it is."
           : "Tick the conditions that apply at this mark. They print under the mark in the PDF."),
-        ...boxes.map(({ c, box }) => h("label", { class: "tag-pick" }, box, h("span", {}, h("b", {}, c.tag), c.means ? h("span", { class: "small muted" }, ` ${c.means}`) : ""))),
-        h("div", { class: "row" }, save, h("button", { onclick: close }, "Cancel"))));
+        find, h("div", { class: "tag-list" }, rows),
+        h("div", { class: "row" }, save, h("button", { onclick: close }, "Cancel"), h("a", { class: "small", href: "#/library" }, "Edit the tag list"))));
     document.body.append(overlay);
   }
   // ---------- note highlights ----------
