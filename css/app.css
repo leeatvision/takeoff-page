@@ -43,6 +43,8 @@ tbody tr:hover { background: #fafbfc; }
 #preview canvas { width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
 .progress { height: 10px; background: #eef0f3; border-radius: 6px; overflow: hidden; margin: 10px 0; }
 .progress div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+.progress.busy div { width: 30%; animation: busy 1.6s ease-in-out infinite alternate; }
+@keyframes busy { from { margin-left: 0; } to { margin-left: 70%; } }
 .notice { padding: 10px 12px; border-radius: 6px; background: #fff1dc; color: #6b3d00; margin: 10px 0; }
 .error { padding: 10px 12px; border-radius: 6px; background: #fde7e5; color: var(--bad); margin: 10px 0; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 14px; }
@@ -464,3 +466,9 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 .job-edit { flex-wrap: wrap; margin-top: 8px; }
 .job-edit input { flex: 1 1 260px; min-width: 0; }
 .job-rename[hidden], .job-edit[hidden] { display: none; }
+
+/* Condition tags (Lee, 2026-12-22) */
+.rv-marks .mk .tag { font-family: system-ui, sans-serif; font-weight: 700; fill: #b4232a; stroke: #fff; stroke-width: 2px; paint-order: stroke; pointer-events: none; }
+.tag-pick { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; margin: 0; border-bottom: 1px solid #eef0f3; min-height: 44px; }
+.tag-pick input { margin-top: 3px; flex: none; width: 20px; height: 20px; }
+.tag-pick span { min-width: 0; overflow-wrap: anywhere; }

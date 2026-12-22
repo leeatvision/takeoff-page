@@ -4,8 +4,8 @@
 // function, which makes the OK-over-$25 check (the high end counts).
 // Sheets are only guessed by name before a run. A sheet with no readable number or name could be anything: if no
 // sheet looks electrical, the low end takes one of them as a full electrical sheet and the high end one in four.
-// Rates from the first per-page records (2026-12-22): electrical sheets $0.65 to $5.73 (Safi 4 sheets $7.51, Raleigh 1
-// sheet $4.49 to $5.73), other sheets $0.03 to $0.39, a site plan that turned out to carry electrical $1.52 and $2.84.
+// Rates from the first per-page records (2026-12-22): electrical sheets $0.65 to $5.73 (a 4-sheet set $7.51, a 1-sheet
+// set $4.49 to $5.73), other sheets $0.03 to $0.39, a site plan that turned out to carry electrical $1.52 and $2.84.
 
 export const DEFAULT_ESTIMATE = {
   electrical: [1.5, 4],      // dollars per electrical sheet, low and high
@@ -33,7 +33,7 @@ export function estimateRun(sheets, setting) {
   let low = Number(est.per_run) + electrical * eL + (other + unknown) * oL;
   let high = Number(est.per_run) + electrical * eH + (other + unknown) * oH + (other + unknown ? Number(est.surprise) : 0);
   if (!electrical && unknown) {
-    low += eH - oL;  // a set with one electrical sheet tends to pack everything on it (Raleigh: $5.73)
+    low += eH - oL;  // a set with one electrical sheet tends to pack everything on it (up to $5.73 so far)
     high += Math.max(1, Math.ceil(unknown / 4)) * (eH - oH);
   }
   const round = (d) => Math.round(d * 100) / 100;

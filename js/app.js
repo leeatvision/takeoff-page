@@ -4,16 +4,16 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222195753";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222204004";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222195753";
-import { showReview } from "./review.js?v=20261222195753";
-import { showLibrary } from "./library.js?v=20261222195753";
-import { estimateRun } from "./estimate.js?v=20261222195753";
-import { showLearning } from "./learning.js?v=20261222195753";
-import { showCosts } from "./costs.js?v=20261222195753";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222195753";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222195753";
+import { icon } from "./icons.js?v=20261222204004";
+import { showReview } from "./review.js?v=20261222204004";
+import { showLibrary } from "./library.js?v=20261222204004";
+import { estimateRun } from "./estimate.js?v=20261222204004";
+import { showLearning } from "./learning.js?v=20261222204004";
+import { showCosts } from "./costs.js?v=20261222204004";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222204004";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222204004";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -553,23 +553,58 @@ async function showJob(id) {
         if (fresh.error) throw fresh.error;
         if (!ACTIVE.includes(fresh.data.status)) { clearInterval(pollTimer); route(); return; }
         if (fresh.data.status !== job.status) { job = { ...job, ...fresh.data }; route(); return; }
-        const bar = document.querySelector(".progress div");
-        const p = fresh.data.progress;
-        if (bar && p && p.total) bar.style.width = `${(100 * p.done) / p.total}%`;
-        const m = document.getElementById("run-message");
-        if (m && p) m.textContent = `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far`;
+        if (fresh.data.status === "running") paintProgress(fresh.data);
       } catch (e) { console.warn(e); }
     }, 5000);
   }
+}
+
+// The run saves how far it is (percent) and what it is doing (step). A run started before it did (Dec 22, 2026) saves
+// neither: the bar then only shows that it is working, with the last step it finished.
+function progressView(job) {
+  const p = job.progress || {};
+  const spent = `${money(p.dollars || 0)} so far`;
+  if (p.percent != null) return { percent: p.percent, text: `${p.step} · ${spent}` };
+  return { percent: null, text: `${(job.message || "Starting").replace(/\.$/, "")} · ${spent}` };
+}
+
+function paintProgress(job) {
+  const box = document.querySelector(".progress"), m = document.getElementById("run-message");
+  if (!box || !m) return;
+  const v = progressView(job);
+  box.classList.toggle("busy", v.percent == null);
+  box.firstElementChild.style.width = v.percent == null ? "" : `${v.percent}%`;
+  m.textContent = v.text;
+  document.getElementById("run-percent").textContent = percentText(v);
+}
+
+const percentText = (v) => (v.percent == null ? "Working…" : `${v.percent}%`);
+
+// Time since the run started, counting up each second until the page shows something else.
+function elapsedClock(startedAt) {
+  const el = h("span", { class: "small muted" });
+  const start = Date.parse(startedAt);
+  const paint = () => {
+    const s = Math.max(0, Math.floor((Date.now() - start) / 1000)), two = (n) => String(n).padStart(2, "0");
+    const hours = Math.floor(s / 3600), min = Math.floor(s / 60) % 60;
+    el.textContent = `Running for ${hours ? `${hours}:${two(min)}` : min}:${two(s % 60)}`;
+  };
+  paint();
+  const timer = setInterval(() => (el.isConnected ? paint() : clearInterval(timer)), 1000);
+  return el;
 }
 
 function resultBlock(job, run) {
   if (job.status === "ready") return h("p", { class: "muted small" }, "Untick the sheets to skip, check the estimate, and press Run. The page can be closed while it runs.");
   if (job.status === "queued") return h("div", {}, h("div", { class: "notice" }, "Waiting for GitHub to start the run (usually under a minute). The page can be closed."), cancelRunBox(job));
   if (job.status === "running") {
-    const p = job.progress || {};
-    return h("div", {}, h("div", { class: "progress" }, h("div", { style: `width:${p.total ? (100 * p.done) / p.total : 0}%` })),
-      h("div", { id: "run-message", class: "small muted" }, p.total ? `${p.done} of ${p.total} sheets · ${money(p.dollars)} so far` : "Starting…"),
+    const v = progressView(job);
+    return h("div", {},
+      h("div", { class: "row", style: "justify-content:space-between;margin-top:14px" },
+        h("b", { id: "run-percent" }, percentText(v)),
+        run?.status === "running" ? elapsedClock(run.started_at) : null),
+      h("div", { class: `progress${v.percent == null ? " busy" : ""}` }, h("div", { style: v.percent == null ? "" : `width:${v.percent}%` })),
+      h("div", { id: "run-message", class: "small muted" }, v.text),
       cancelRunBox(job));
   }
   const parts = [];

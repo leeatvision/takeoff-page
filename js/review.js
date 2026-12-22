@@ -8,9 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222195753";
-import { ruleChat, suggestions } from "./teach.js?v=20261222195753";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222195753";
+import { icon } from "./icons.js?v=20261222204004";
+import { ruleChat, suggestions } from "./teach.js?v=20261222204004";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222204004";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -104,6 +104,15 @@ export async function showReview(ctx, jobId, startPage) {
   if (j.error || s.error || t.error) throw j.error || s.error || t.error;
   let job = j.data;
   if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
+  // Condition tags a person can put on marks (Lee, 2026-12-22): settings row "conditions", the engine's list.
+  const CONDITIONS = await (async () => {
+    const { data } = await sb.from("settings").select("value").eq("key", "conditions").maybeSingle();
+    return Array.isArray(data?.value) && data.value.length ? data.value : [
+      { condition: "high ceiling", tag: "HIGH CLG" }, { condition: "over stairs", tag: "OVER STAIRS" },
+      { condition: "sloped", tag: "SLOPED" }, { condition: "island", tag: "ISLAND" }, { condition: "peninsula", tag: "PENINSULA" }];
+  })();
+  const tagOf = (c) => CONDITIONS.find((x) => x.condition === c)?.tag || c.toUpperCase();
+  const sameList = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
   const tools = new Map(t.data.filter((x) => x.shape !== "Revu-made").map((x) => [x.subject, x]));
   const toolOrder = new Map([...tools.keys()].map((k, i) => [k, i]));
   const countable = [...tools.values()].filter((x) => x.family !== "Review" && x.status === "active");
@@ -308,6 +317,13 @@ export async function showReview(ctx, jobId, startPage) {
         num.textContent = numberOf(m);
         g.append(num);
       }
+      if (m.kind === "mark" && m.conditions?.length) {  // condition tags under the mark, as in the PDF
+        m.conditions.forEach((c, i) => {  // one tag per line, stacked under the mark, as in the PDF
+          const tag = svg("text", { x: 0, y: size / 2 + fs * (1.1 + 0.85 * i), "font-size": fs * 0.8, "text-anchor": "middle", class: "tag" });
+          tag.textContent = tagOf(c);
+          g.append(tag);
+        });
+      }
       if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + 5, class: "ring" }));
       layer.append(g);
     }
@@ -331,7 +347,7 @@ export async function showReview(ctx, jobId, startPage) {
         if (m.text) rows.push(["Claude's note", m.text]);
         if (!m.sure) rows.push(["Check", "Claude was unsure about this one"]);
         if (m.duplicate) rows.push(["Duplicate", "The same item is counted on another sheet; not counted here"]);
-        if (m.conditions?.length) rows.push(["Conditions", m.conditions.join(", ")]);
+        rows.push(["Tags", m.conditions?.length ? m.conditions.map(tagOf).join(", ") : "none"]);
       }
       rows.push(["From", m.run_tool ? (m.run_tool !== m.tool ? `the run, as ${m.run_tool}` : "the run") : `added by ${m.added_by}`]);
       if (m.updated_by && m.updated_by !== "run") rows.push(["Last change", `${m.updated_by}, ${new Date(m.updated_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`]);
@@ -356,6 +372,7 @@ export async function showReview(ctx, jobId, startPage) {
       marksOnly.length ? h("button", { class: "primary", onclick: () => pickTool(
         marksOnly.length > 1 ? `Change ${marksOnly.length} marks to…` : "Change this mark to…", (tool) => retool(marksOnly, tool)) },
       marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
+      marksOnly.length ? h("button", { onclick: () => editTags(marksOnly) }, icon("tag", 14), marksOnly.length > 1 ? ` Tags on ${marksOnly.length}…` : " Tags…") : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
       h("button", { title: "Hide every other kind of mark on the sheets", onclick: () => setFilter(new Set(sel.map(kindOf))) }, "Show only these kinds"),
@@ -514,7 +531,9 @@ export async function showReview(ctx, jobId, startPage) {
   }
 
   // ---------- changes: saved at once, each one a correction ----------
-  const snap = (m) => ({ tool: m.tool, x: Number(m.x), y: Number(m.y), deleted: !!m.deleted });
+  const snap = (m) => ({ tool: m.tool, x: Number(m.x), y: Number(m.y), deleted: !!m.deleted, conditions: [...(m.conditions || [])] });
+  // What to set to put a mark back as it was before a change (older changes didn't record conditions).
+  const restoreOf = (b) => ({ tool: b.tool, x: b.x, y: b.y, deleted: !!b.deleted, ...(Array.isArray(b.conditions) ? { conditions: b.conditions } : {}) });
   async function commit(action, changes, { record = true } = {}) {
     // changes: [{ mark, after: {tool?, x?, y?, deleted?}, add?: true }]
     if (!changes.length) return;
@@ -599,6 +618,46 @@ export async function showReview(ctx, jobId, startPage) {
         h("button", { class: "link", onclick: close }, "Cancel")), note, h("div", { class: "row" }, save)));
     document.body.append(overlay); note.focus();
   }
+  // Condition tags (Lee, 2026-12-22): tick a tag to put it on every picked mark, untick to take it off them all.
+  function editTags(list) {
+    const has = (c) => list.filter((m) => (m.conditions || []).includes(c)).length;
+    const boxes = CONDITIONS.map((c) => {
+      const n = has(c.condition);
+      const box = h("input", { type: "checkbox", checked: n === list.length });
+      box.indeterminate = n > 0 && n < list.length;
+      return { c, box, start: n === list.length ? "all" : n ? "some" : "none" };
+    });
+    let overlay;
+    const close = () => overlay.remove();
+    const save = h("button", { class: "primary" }, "Save tags");
+    save.addEventListener("click", () => {
+      const changes = [];
+      for (const m of list) {
+        let next = [...(m.conditions || [])];
+        for (const { c, box, start } of boxes) {
+          if (box.indeterminate) continue;  // left as "some": each mark keeps what it has
+          if (box.checked && !next.includes(c.condition)) next.push(c.condition);
+          if (!box.checked && start !== "none" && next.includes(c.condition)) next = next.filter((x) => x !== c.condition);
+        }
+        if (!sameList(next, m.conditions)) changes.push({ mark: m, after: { conditions: next }, action: "change conditions" });
+      }
+      close();
+      if (!changes.length) return;
+      commit("change conditions", changes);
+      toast(`Tags changed on ${changes.length} mark${changes.length > 1 ? "s" : ""}.`);
+    });
+    overlay = h("div", { class: "modal", onpointerdown: (e) => { if (e.target === overlay) close(); } },
+      h("div", { class: "card modal-card" },
+        h("div", { class: "row", style: "justify-content:space-between" },
+          h("h2", { style: "margin:0" }, list.length > 1 ? `Tags on ${list.length} marks` : `Tags on ${numberOf(list[0])}`),
+          h("button", { class: "link", onclick: close }, "Close")),
+        h("p", { class: "small muted", style: "margin:0" }, list.length > 1
+          ? "Tick to put a tag on all of them; untick to take it off all. A half-ticked box leaves each mark as it is."
+          : "Tick the conditions that apply at this mark. They print under the mark in the PDF."),
+        ...boxes.map(({ c, box }) => h("label", { class: "tag-pick" }, box, h("span", {}, h("b", {}, c.tag), c.means ? h("span", { class: "small muted" }, ` ${c.means}`) : ""))),
+        h("div", { class: "row" }, save, h("button", { onclick: close }, "Cancel"))));
+    document.body.append(overlay);
+  }
   function retool(list, tool) {
     const changing = list.filter((m) => m.tool !== tool.subject);
     if (!changing.length) return;
@@ -613,7 +672,7 @@ export async function showReview(ctx, jobId, startPage) {
   async function undo() {
     const last = state.undo.pop();
     if (!last) return;
-    const back = last.changes.map((c) => ({ mark: c.mark, after: c.add ? { deleted: true } : { tool: c.before.tool, x: c.before.x, y: c.before.y, deleted: c.before.deleted } }));
+    const back = last.changes.map((c) => ({ mark: c.mark, after: c.add ? { deleted: true } : restoreOf(c.before) }));
     await commit("undo", back, { record: false });
     const { error } = await markUndone().eq("batch", last.batch);
     if (error) fail("Couldn't mark the change undone", error);
@@ -670,6 +729,16 @@ export async function showReview(ctx, jobId, startPage) {
   const ACTION_WORDS = { add: "Added", delete: "Deleted", "resolve flag": "Resolved", move: "Moved", "change tool": "Changed" };
   function describe(rows) {
     const r = rows[0], n = rows.length;
+    if (r.action === "change conditions") {
+      const added = new Set(), removed = new Set();
+      for (const x of rows) {
+        const b = x.before?.conditions || [], a = x.after?.conditions || [];
+        a.filter((c) => !b.includes(c)).forEach((c) => added.add(tagOf(c)));
+        b.filter((c) => !a.includes(c)).forEach((c) => removed.add(tagOf(c)));
+      }
+      const what = n > 1 ? `${n} marks` : (r.after?.tool || r.before?.tool || "a mark");
+      return [added.size ? `Tagged ${what} ${[...added].join(", ")}` : "", removed.size ? `${added.size ? "; removed" : `Removed`} ${[...removed].join(", ")}${added.size ? "" : ` from ${what}`}` : ""].join("") || `Changed tags on ${what}`;
+    }
     const what = (x) => (x.before?.tool || x.after?.tool || "mark");
     if (r.action === "change tool") {
       const from = [...new Set(rows.map((x) => x.before?.tool))].join(", ");
@@ -722,10 +791,11 @@ export async function showReview(ctx, jobId, startPage) {
       const m = marks.get(r.mark_id);
       if (!m || seen.has(m.id)) { if (!m) skipped.push(r); continue; }
       const now = snap(m);
-      const same = r.after ? (!now.deleted && now.tool === r.after.tool && Math.abs(now.x - r.after.x) < 0.2 && Math.abs(now.y - r.after.y) < 0.2) : now.deleted;
+      const same = r.after ? (!now.deleted && now.tool === r.after.tool && Math.abs(now.x - r.after.x) < 0.2 && Math.abs(now.y - r.after.y) < 0.2 &&
+        (!Array.isArray(r.after.conditions) || sameList(now.conditions, r.after.conditions))) : now.deleted;
       if (!same) { skipped.push(r); continue; }
       seen.add(m.id);
-      back.push({ mark: m, after: r.action === "add" || !r.before ? { deleted: true } : { tool: r.before.tool, x: r.before.x, y: r.before.y, deleted: !!r.before.deleted } });
+      back.push({ mark: m, after: r.action === "add" || !r.before ? { deleted: true } : restoreOf(r.before) });
     }
     if (back.length) await commit("undo", back, { record: false });
     const { error } = await markUndone().in("batch", ids);
@@ -901,7 +971,7 @@ export async function showReview(ctx, jobId, startPage) {
     const row = msg.new;
     if (!row?.id) return;
     const had = marks.get(row.id);
-    if (had && had.updated_at === row.updated_at && had.tool === row.tool && Number(had.x) === Number(row.x) && Number(had.y) === Number(row.y) && had.deleted === row.deleted) return;
+    if (had && had.updated_at === row.updated_at && had.tool === row.tool && Number(had.x) === Number(row.x) && Number(had.y) === Number(row.y) && had.deleted === row.deleted && sameList(had.conditions, row.conditions)) return;
     if (drag?.kind === "move" && drag.start.some((p) => p.m.id === row.id)) return;
     if (had) Object.assign(had, row); else marks.set(row.id, row);
     if (row.updated_by !== me && row.updated_by !== "run") {
@@ -959,9 +1029,10 @@ export async function showReview(ctx, jobId, startPage) {
       if (fresh.error) throw fresh.error;
       job = { ...job, ...fresh.data };
       const last = [...marks.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
-      // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes: draw it again.
-      const hasList = !!(await pageList(sb, ctx.BUCKET, jobId, "edited"));
-      const upToDate = hasList && job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
+      // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes, and one
+      // with a lower LAYOUT has an older look: draw it again.
+      const had = await pageList(sb, ctx.BUCKET, jobId, "edited");
+      const upToDate = had && (had.layout || 1) >= LAYOUT && job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
       if (!upToDate) {
         const was = job.edited_at;  // wait for a new drawing, not the one already there
         if (!["queued", "drawing"].includes(job.edit_status)) await invoke("review-step", { job_id: jobId, step: "redraw" });
