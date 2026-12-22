@@ -8,9 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222203744";
-import { ruleChat, suggestions } from "./teach.js?v=20261222203744";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222203744";
+import { icon } from "./icons.js?v=20261222203805";
+import { ruleChat, suggestions } from "./teach.js?v=20261222203805";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222203805";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -1027,9 +1027,10 @@ export async function showReview(ctx, jobId, startPage) {
       if (fresh.error) throw fresh.error;
       job = { ...job, ...fresh.data };
       const last = [...marks.values()].reduce((a, m) => (m.updated_at > a ? m.updated_at : a), "");
-      // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes: draw it again.
-      const hasList = !!(await pageList(sb, ctx.BUCKET, jobId, "edited"));
-      const upToDate = hasList && job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
+      // An edited PDF drawn before page choices (2026-12-21) has only the ticked sheets and uneven sizes, and one
+      // with a lower LAYOUT has an older look: draw it again.
+      const had = await pageList(sb, ctx.BUCKET, jobId, "edited");
+      const upToDate = had && (had.layout || 1) >= LAYOUT && job.edit_status === "ready" && job.edited_outputs && job.edited_at && new Date(job.edited_at) >= new Date(last);
       if (!upToDate) {
         const was = job.edited_at;  // wait for a new drawing, not the one already there
         if (!["queued", "drawing"].includes(job.edit_status)) await invoke("review-step", { job_id: jobId, step: "redraw" });

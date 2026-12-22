@@ -3,6 +3,10 @@
 // writes a small list next to the PDF saying which page is which ("<kind>-pages.json"); a PDF made before that
 // has only the ticked pages, so it downloads whole.
 
+// The look the engine draws now (LAYOUT in its app/output.py). An edited PDF saved with a lower number is drawn again
+// from the saved marks when it's downloaded. Raise it only after the engine's change is live.
+export const LAYOUT = 2; // 2: legends and count table grouped by type of mark (Lee, 2026-12-22)
+
 const CHOICES = [
   ["all", "All pages", "Every page of the plan set, skipped ones too"],
   ["ticked", "Ticked pages", "Only the sheets ticked to be read"],
