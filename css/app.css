@@ -468,3 +468,9 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 .job-rename[hidden], .job-edit[hidden] { display: none; }
 /* A heading for each type of mark in the counts, like the PDF's legend (Lee, 2026-12-22) */
 .counts tr.type-row th { text-align: left; padding: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--g100, #f3f4f4); }
+
+/* Condition tags (Lee, 2026-12-22) */
+.rv-marks .mk .tag { font-family: system-ui, sans-serif; font-weight: 700; fill: #b4232a; stroke: #fff; stroke-width: 2px; paint-order: stroke; pointer-events: none; }
+.tag-pick { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; margin: 0; border-bottom: 1px solid #eef0f3; min-height: 44px; }
+.tag-pick input { margin-top: 3px; flex: none; width: 20px; height: 20px; }
+.tag-pick span { min-width: 0; overflow-wrap: anywhere; }

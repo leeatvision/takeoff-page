@@ -60,27 +60,23 @@ function sides(s, w, h, gap) {
 }
 
 const CODE_ORDER = ["left", "above", "below", "right", "above left", "below left", "above right", "below right"];
-const NUMBER_ORDER = ["right", "below right", "above right", "below", "above", "left", "below left", "above left"];
+const SIDE_ORDER = ["right", "below right", "above right", "below", "above", "left", "below left", "above left"];
 
-// Each code (usually left of its mark) and number (usually right) goes on the side where it covers least.
+// Each word goes on the side of its mark where it covers least: usually the code left, the number and condition tags right.
 function placeWords(spots) {
   const boxes = spots.map((s) => {
     const cx = s.x + s.dx, cy = s.y + s.dy, r = s.drawn / 2, v = s.thin ? 1 : r;
     return [cx - r, cy - v, cx + r, cy + v];
   });
   const jobs = [];
-  spots.forEach((s, i) => {
-    s.numAt = null; s.codeAt = null;
-    if (s.numW) jobs.push([i, "numAt", s.numW, s.wordH, NUMBER_ORDER]);
-    if (s.codeW) jobs.push([i, "codeAt", s.codeW, s.wordH, CODE_ORDER]);
-  });
+  spots.forEach((s, i) => { s.at = {}; for (const w of s.words || []) jobs.push([i, w.key, w.w, w.h, w.key === "code" ? CODE_ORDER : SIDE_ORDER]); });
   const near = spots.map((a, i) => spots.map((b, j) => j).filter((j) => j !== i && Math.abs(a.x - spots[j].x) < 120 && Math.abs(a.y - spots[j].y) < 70));
-  for (const [i, key, w, h, order] of jobs) spots[i][key] = sides(spots[i], w, h, 1)[order[0]];
+  for (const [i, key, w, h, order] of jobs) spots[i].at[key] = sides(spots[i], w, h, 1)[order[0]];
   for (let n = 0; n < 3; n++) {
     let changed = false;
     for (const [i, key, w, h, order] of jobs) {
       const others = [];
-      for (const j of [i, ...near[i]]) for (const k of ["codeAt", "numAt"]) if (spots[j][k] && !(j === i && k === key)) others.push(spots[j][k]);
+      for (const j of [i, ...near[i]]) for (const k in spots[j].at) if (!(j === i && k === key)) others.push(spots[j].at[k]);
       const at = sides(spots[i], w, h, 1);
       let best = null;
       order.forEach((name, rank) => {
@@ -88,14 +84,14 @@ function placeWords(spots) {
         const cost = 2 * near[i].reduce((t, j) => t + overlap(box, boxes[j]), 0) + others.reduce((t, o) => t + overlap(box, o), 0) + w * h * 0.02 * rank;
         if (!best || cost < best.cost - 0.05) best = { cost, box };
       });
-      if (best.box.some((v, k) => v !== spots[i][key][k])) { spots[i][key] = best.box; changed = true; }
+      if (best.box.some((v, k) => v !== spots[i].at[key][k])) { spots[i].at[key] = best.box; changed = true; }
     }
     if (!changed) break;
   }
 }
 
-// spots: [{ id, x, y, size, flag, thin, codeW, numW, wordH }]. Adds dx, dy (drawn this far from x, y), drawn (its
-// size), codeAt and numAt ([x0, y0, x1, y1]) to each, and returns them by id.
+// spots: [{ id, x, y, size, flag, thin, words: [{ key, w, h }] }]. Adds dx, dy (drawn this far from x, y), drawn (its
+// size) and at (each word's box by key: [x0, y0, x1, y1]) to each, and returns them by id.
 export function arrange(spots) {
   spread(spots);
   placeWords(spots);
