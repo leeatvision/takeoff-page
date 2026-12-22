@@ -1,6 +1,6 @@
 // The Takeoffs list on the home page: search, filters and sorting (Lee, 2026-12-22). Every takeoff's record is
 // loaded once behind sign-in and narrowed here, so typing answers at once. Nothing is kept in this repo.
-import { icon } from "./icons.js?v=20261222234530";
+import { icon } from "./icons.js?v=20261222234708";
 
 const PAGE = 50;            // rows shown before "Show more"
 const LIMIT = 1000;         // the database's own limit for one request
@@ -50,7 +50,7 @@ export async function loadTakeoffs(sb) {
       ranAt: run ? new Date(run.started_at) : null, dollars: run && run.status !== "running" ? Number(run.dollars || 0) : null,
       reviewed: !!review && (!run || new Date(review.done_at) >= new Date(run.started_at)),
     };
-    t.test = /\btest copy\b/i.test(t.name);
+    t.test = /\b(test copy|learning test)\b/i.test(t.name);
     t.words = plain([t.name, t.builder, t.job, t.by, t.status].join(" "));
     return t;
   });

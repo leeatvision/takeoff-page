@@ -4,18 +4,18 @@
 // review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222234530";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222234708";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222234530";
-import { showReview } from "./review.js?v=20261222234530";
-import { showLibrary } from "./library.js?v=20261222234530";
-import { estimateRun } from "./estimate.js?v=20261222234530";
-import { showLearning } from "./learning.js?v=20261222234530";
-import { showCosts } from "./costs.js?v=20261222234530";
-import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261222234530";
-import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222234530";
-import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222234530";
-import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222234530";
+import { icon } from "./icons.js?v=20261222234708";
+import { showReview } from "./review.js?v=20261222234708";
+import { showLibrary } from "./library.js?v=20261222234708";
+import { estimateRun } from "./estimate.js?v=20261222234708";
+import { showLearning } from "./learning.js?v=20261222234708";
+import { showCosts } from "./costs.js?v=20261222234708";
+import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261222234708";
+import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222234708";
+import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222234708";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222234708";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
