@@ -22,18 +22,21 @@ export async function jobNames(sb, ids) {
 
 /**
  * The Job picker: pick, add or rename. `onPick(id)` runs when the choice changes and may refuse by throwing.
- * Returns { el, setBuilder(name, id), settle() }; settle() finishes a half-typed add or rename and gives the job's id.
+ * Renaming is behind its own "Change job name" button and only its Save name button or Enter saves it (Lee,
+ * 2026-12-22): it renames the real Drive folder, so nobody should do it without meaning to.
+ * Returns { el, setBuilder(name, id), settle() }; settle() finishes a typed new job, drops an unsaved rename, and
+ * gives the job's id.
  */
 export function jobPicker({ sb, h, toast }, { onPick = async () => {} } = {}) {
   let builder = "", jobs = [], value = null, mode = "", load = 0;
   const sel = h("select", { "aria-label": "Job" });
-  const renameBtn = h("button", { type: "button", class: "small" }, "Rename");
+  const renameBtn = h("button", { type: "button", class: "small job-rename" }, "Change job name");
   const name = h("input", { type: "text", maxlength: "120" });
   const save = h("button", { type: "button", class: "small" });
   const cancel = h("button", { type: "button", class: "small" }, "Cancel");
   const edit = h("div", { class: "job-edit" }, name, save, cancel);
   const note = h("div", { class: "small muted", style: "margin-top:4px" });
-  const el = h("div", { class: "job-picker" }, h("div", { class: "job-pick-row" }, sel, renameBtn), edit, note);
+  const el = h("div", { class: "job-picker" }, sel, renameBtn, edit, note);
 
   const current = () => jobs.find((j) => j.id === value) || null;
   function paint() {
@@ -50,7 +53,7 @@ export function jobPicker({ sb, h, toast }, { onPick = async () => {} } = {}) {
     name.setAttribute("aria-label", mode === "add" ? "New job's name" : "Job's new name");
     note.textContent = mode === "add" ? "This also makes a folder with this name in the builder's Drive folder, within 5 minutes."
       : mode === "rename" ? "This also renames the job's folder in Drive, within 5 minutes."
-      : now?.drive_error ? `Drive refused the last change to this folder: ${now.drive_error}${now.drive_todo ? " Trying again." : " Use Rename to try again."}`
+      : now?.drive_error ? `Drive refused the last change to this folder: ${now.drive_error}${now.drive_todo ? " Trying again." : " Use Change job name to try again."}`
       : now?.drive_todo === "create" ? "Its Drive folder will be made within 5 minutes."
       : now?.drive_todo === "rename" ? "Its Drive folder will be renamed within 5 minutes." : "";
     note.hidden = !note.textContent;
@@ -102,8 +105,9 @@ export function jobPicker({ sb, h, toast }, { onPick = async () => {} } = {}) {
       jobs = data.filter((j) => j.active || j.id === id); paint();
     },
     async settle() {
-      if (mode === "add" && !name.value.trim()) { mode = ""; paint(); }   // "Add a job…" picked but nothing typed
-      if (mode) await commit();
+      if (saving) await saving;
+      else if (mode === "add" && name.value.trim()) await commit();
+      mode = ""; paint();   // "Add a job…" with nothing typed, or a rename nobody saved
       return value;
     },
   };
