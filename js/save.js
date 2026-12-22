@@ -1,9 +1,9 @@
 // Saving a marked or edited PDF (Lee, 2026-12-22): pick the pages, then "Save to Job in Drive" or "Download PDF".
 // Save to Job in Drive puts the PDF in the private bucket and records it (takeoff.drive_saves); the Drive script
 // copies it into the job's folder within 5 minutes and never replaces a file that's there.
-import { CHOICES } from "./download.js?v=20261222232825";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232825";
-import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222232825";
+import { CHOICES } from "./download.js?v=20261222234317";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222234317";
+import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222234317";
 
 const FIELDS = "id,job_id,drive_job_id,file_name,status,error,drive_file_id,saved_name,made_at";
 
@@ -99,14 +99,24 @@ async function tidy(sb) {
 }
 
 /** The takeoff's latest saves to Drive, with a link to each file; empty when there are none. */
-export async function driveSaves({ sb, h }, jobId, when) {
+export async function driveSaves({ sb, h, icon }, jobId, when) {
   const { data, error } = await sb.from("drive_saves").select(FIELDS).eq("job_id", jobId).order("made_at", { ascending: false }).limit(5);
   if (error) { console.warn("saves", error); return null; }
   if (!data.length) return null;
   const names = await jobNames(sb, data.map((s) => s.drive_job_id));
-  return h("div", { class: "drive-saves small" }, h("b", {}, "Saved to Drive"), data.map((s) => h("div", {},
-    s.status === "saved" ? h("a", { href: `https://drive.google.com/file/d/${s.drive_file_id}/view`, target: "_blank", rel: "noopener" }, s.saved_name) : s.file_name,
-    h("span", { class: "muted" }, s.status === "saved" ? ` · ${names.get(s.drive_job_id) || "job folder"} · ${when(s.made_at)}`
-      : s.status === "waiting" ? ` · on its way to ${names.get(s.drive_job_id) || "the job folder"}${s.error ? `; Drive refused once: ${s.error} Trying again.` : ""}`
-        : ` · not saved: ${s.error}`))));
+  const ic = (n) => (icon ? icon(n, 16) : null);
+  return h("div", { class: "drive-saves" }, h("div", { class: "panel-label" }, "Saved to Drive"),
+    h("ul", { class: "save-list" }, data.map((s) => {
+      const folder = names.get(s.drive_job_id) || "the job folder";
+      const name = s.status === "saved"
+        ? h("a", { href: `https://drive.google.com/file/d/${s.drive_file_id}/view`, target: "_blank", rel: "noopener" }, s.saved_name, ic("external"))
+        : h("span", {}, s.file_name);
+      const sub = s.status === "saved" ? `${folder} · ${when(s.made_at)}`
+        : s.status === "waiting" ? `On its way to ${folder}${s.error ? `; Drive refused once: ${s.error} Trying again.` : ""}`
+          : `Not saved: ${s.error}`;
+      const pill = s.status === "saved" ? h("span", { class: "pill ok" }, "saved")
+        : s.status === "waiting" ? h("span", { class: "pill run" }, "saving") : h("span", { class: "pill bad" }, "failed");
+      return h("li", { class: "save-row" }, h("span", { class: "save-icon" }, ic("file")),
+        h("div", { class: "save-text" }, h("div", { class: "save-name" }, name), h("div", { class: "save-sub" }, sub)), pill);
+    })));
 }
