@@ -8,9 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222204004";
-import { ruleChat, suggestions } from "./teach.js?v=20261222204004";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222204004";
+import { icon } from "./icons.js?v=20261222204255";
+import { ruleChat, suggestions } from "./teach.js?v=20261222204255";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222204255";
+import { arrange } from "./spacing.js?v=20261222204255";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -92,6 +93,9 @@ export function toolIcon(tool, px = 18) {
   return el;
 }
 
+// The types of mark in the tool list's order, as the engine's legends have them (app/tools.py, order).
+const FAMILIES = ["Light", "Receptacle", "Switch", "Detector", "Fan", "Equipment", "Doorbell", "Panel"];
+
 // ---------- the review page ----------
 export async function showReview(ctx, jobId, startPage) {
   const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, savePdf } = ctx;
@@ -114,8 +118,11 @@ export async function showReview(ctx, jobId, startPage) {
   const tagOf = (c) => CONDITIONS.find((x) => x.condition === c)?.tag || c.toUpperCase();
   const sameList = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
   const tools = new Map(t.data.filter((x) => x.shape !== "Revu-made").map((x) => [x.subject, x]));
-  const toolOrder = new Map([...tools.keys()].map((k, i) => [k, i]));
-  const countable = [...tools.values()].filter((x) => x.family !== "Review" && x.status === "active");
+  // Lists of marks are grouped by type, in the PDF legend's order (Lee, 2026-12-22); a type made since comes after these.
+  const familyRank = (f) => { const i = FAMILIES.indexOf(f); return f === "Review" ? 1000 : i < 0 ? 999 : i; };
+  const byType = [...tools.values()].sort((a, b) => familyRank(a.family) - familyRank(b.family) || a.family.localeCompare(b.family)); // else as loaded
+  const toolOrder = new Map(byType.map((x, i) => [x.subject, i]));
+  const countable = byType.filter((x) => x.family !== "Review" && x.status === "active");
   const sheetRows = new Map(s.data.map((r) => [r.page, r]));
   const label = (page) => { const r = sheetRows.get(page); return (r && (r.sheet_number || r.guess_number)) || `p${page}`; };
 
@@ -294,37 +301,51 @@ export async function showReview(ctx, jobId, startPage) {
     }
     paint();
   }
+  // Where each mark is drawn so crowded ones don't cover each other (js/spacing.js); m.x and m.y stay as saved.
+  let spots = new Map();
+  const ruler = document.createElement("canvas").getContext("2d");
+  const wordWidth = (text, fs) => { ruler.font = `700 ${fs}px sans-serif`; return ruler.measureText(text).width + 1; };
+  const lookOf = (m) => (m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool));
+  const codeOf = (m) => (m.kind === "flag" ? m.ref : (lookOf(m)?.code || "?"));
+  const wordSize = (m) => Math.max(5, Number(lookOf(m)?.size || 20) * 0.42);
+  const byRef = (a, b) => (a.kind === "flag") - (b.kind === "flag") || String(a.ref).localeCompare(String(b.ref), undefined, { numeric: true });
+  const tagsOf = (m) => (m.kind === "mark" && m.conditions) || [];
+  const drawnAt = (m) => { const s = spots.get(m.id); return { x: Number(m.x) + (s?.dx || 0), y: Number(m.y) + (s?.dy || 0) }; };
+  function space() {
+    spots = arrange(shown().sort(byRef).map((m) => {
+      const fs = wordSize(m), tool = lookOf(m);
+      return { id: m.id, x: Number(m.x), y: Number(m.y), size: Number(tool?.size || 20), flag: m.kind === "flag", thin: tool?.shape === "line",
+        words: [{ key: "code", w: wordWidth(codeOf(m), fs), h: fs * 1.2 },
+          ...(state.showNums ? [{ key: "num", w: wordWidth(numberOf(m), fs), h: fs * 1.2 }] : []),
+          ...tagsOf(m).map((c, i) => ({ key: `tag${i}`, w: wordWidth(tagOf(c), fs * 0.8), h: fs }))] };
+    }));
+  }
+  // A code, number or condition tag in its box, measured from its mark's centre: against the mark, or centred above or below it.
+  function word(box, at, fs, attrs, text) {
+    const x0 = box[0] - at.x, x1 = box[2] - at.x;
+    const [x, anchor] = x1 <= 0 ? [x1 - 0.5, "end"] : x0 >= 0 ? [x0 + 0.5, "start"] : [(x0 + x1) / 2, "middle"];
+    const el = svg("text", { x, y: (box[1] + box[3]) / 2 - at.y + fs * 0.35, "font-size": fs, "text-anchor": anchor, ...attrs });
+    el.textContent = text;
+    return el;
+  }
   function paint() {
-    layer.replaceChildren(); paintMultiBar();
+    layer.replaceChildren(); paintMultiBar(); space();
     for (const m of shown()) {
+      const spot = spots.get(m.id), at = drawnAt(m);
       const tool = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
-      const g = svg("g", { transform: `translate(${m.x} ${m.y})`, "data-id": m.id,
+      const g = svg("g", { transform: `translate(${at.x} ${at.y})`, "data-id": m.id,
         class: "mk" + (state.selected.has(m.id) ? " sel" : "") + (m.duplicate ? " dup" : "") + (m.kind === "flag" ? " flag" : "") });
-      const size = Number(tool?.size || 20);
+      const size = spot.drawn, crowded = size < spot.size;
       if (m.kind === "flag" && state.selected.has(m.id)) g.append(svg("circle", { r: size * 2.5, class: "glow" }));
-      g.append(svg("circle", { r: size / 2 + 4, class: "hit" }));
+      g.append(svg("circle", { r: size / 2 + (crowded ? 0.5 : 4), class: "hit" }));
       const shape = toolShape(tool || { shape: "diamond", colour: "1 0 0" }, size);
       shape.setAttribute("class", tool?.fill === "tinted" ? "shape filled" : "shape");
       g.append(shape);
-      const code = m.kind === "flag" ? m.ref : (tool?.code || "?");
-      const fs = Math.max(5, size * 0.42);
-      const txt = svg("text", { x: -size / 2 - 1.5, y: fs * 0.35, "font-size": fs, "text-anchor": "end", class: "code",
-        fill: ink(tool?.colour) });
-      txt.textContent = code;
-      g.append(txt);
-      if (state.showNums) {
-        const num = svg("text", { x: size / 2 + 1.5, y: fs * 0.35, "font-size": fs, class: "num" });
-        num.textContent = numberOf(m);
-        g.append(num);
-      }
-      if (m.kind === "mark" && m.conditions?.length) {  // condition tags under the mark, as in the PDF
-        m.conditions.forEach((c, i) => {  // one tag per line, stacked under the mark, as in the PDF
-          const tag = svg("text", { x: 0, y: size / 2 + fs * (1.1 + 0.85 * i), "font-size": fs * 0.8, "text-anchor": "middle", class: "tag" });
-          tag.textContent = tagOf(c);
-          g.append(tag);
-        });
-      }
-      if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + 5, class: "ring" }));
+      const fs = wordSize(m);
+      g.append(word(spot.at.code, at, fs, { class: "code", fill: ink(tool?.colour) }, codeOf(m)));
+      if (spot.at.num) g.append(word(spot.at.num, at, fs, { class: "num" }, numberOf(m)));
+      tagsOf(m).forEach((c, i) => g.append(word(spot.at[`tag${i}`], at, fs * 0.8, { class: "tag" }, tagOf(c))));
+      if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + (crowded ? 2 : 5), class: "ring" }));
       layer.append(g);
     }
     paintSide();
@@ -410,9 +431,11 @@ export async function showReview(ctx, jobId, startPage) {
       onclick: (ev) => ev.stopPropagation(), onchange: (ev) => toggleKind(kind, ev.target.checked) });
     const pickRow = (n) => (countScope === "sheet" && isShown(n)
       ? () => { state.selected = new Set(here.filter((m) => m.tool === n).map((m) => m.id)); paint(); } : null);
-    const rows = names.map((n) => h("tr", { class: isShown(n) ? "" : "off", style: pickRow(n) ? "cursor:pointer" : "", onclick: pickRow(n) },
+    const familyOf = (n) => tools.get(n)?.family || "Other";
+    const rows = names.flatMap((n, i) => [i && familyOf(n) === familyOf(names[i - 1]) ? null
+      : h("tr", { class: "type-row" }, h("th", { colspan: 5, scope: "colgroup" }, familyOf(n))), h("tr", { class: isShown(n) ? "" : "off", style: pickRow(n) ? "cursor:pointer" : "", onclick: pickRow(n) },
       h("td", {}, tick(n)), h("td", {}, toolIcon(tools.get(n), 14)), h("td", { class: "small" }, tools.get(n)?.code || ""), h("td", {}, n),
-      h("td", { class: "num" }, String((countScope === "sheet" ? sheet.get(n) : all.get(n)) || 0))));
+      h("td", { class: "num" }, String((countScope === "sheet" ? sheet.get(n) : all.get(n)) || 0)))]).filter(Boolean);
     if (flagsIn) rows.push(h("tr", { class: isShown("Flag") ? "" : "off" }, h("td", {}, tick("Flag")), h("td", {}, toolIcon(tools.get("Flag"), 14)),
       h("td", { class: "small" }, ""), h("td", {}, "Flags (open)"), h("td", { class: "num" }, String(flagsIn))));
     countBox.replaceChildren(
@@ -891,8 +914,13 @@ export async function showReview(ctx, jobId, startPage) {
       state.view = { ...drag.view, tx: drag.view.tx + dx, ty: drag.view.ty + dy }; applyView();
     } else if (drag.kind === "move" && drag.moved) {
       const s = state.view.s;
-      for (const p of drag.start) { p.m.x = round1(p.x + dx / s); p.m.y = round1(p.y + dy / s); }
-      for (const p of drag.start) layer.querySelector(`g[data-id="${p.m.id}"]`)?.setAttribute("transform", `translate(${p.m.x} ${p.m.y})`);
+      // One mark is saved where it's dropped, so its drawn shift becomes part of the move. Several keep their saved
+      // spacing: each saved spot moves by the drag alone.
+      for (const p of drag.start) {
+        const sp = spots.get(p.m.id), one = drag.start.length === 1, sx = sp?.dx || 0, sy = sp?.dy || 0;
+        p.m.x = round1(p.x + (one ? sx : 0) + dx / s); p.m.y = round1(p.y + (one ? sy : 0) + dy / s);
+        layer.querySelector(`g[data-id="${p.m.id}"]`)?.setAttribute("transform", `translate(${p.m.x + (one ? 0 : sx)} ${p.m.y + (one ? 0 : sy)})`);
+      }
     } else if (drag.kind === "box") {
       const r = viewer.getBoundingClientRect();
       Object.assign(band.style, { left: `${Math.min(drag.x, ev.clientX) - r.left}px`, top: `${Math.min(drag.y, ev.clientY) - r.top}px`,
@@ -924,7 +952,7 @@ export async function showReview(ctx, jobId, startPage) {
       band.hidden = true;
       const b = toSheet(ev);
       const [x0, x1] = [Math.min(d.at.x, b.x), Math.max(d.at.x, b.x)], [y0, y1] = [Math.min(d.at.y, b.y), Math.max(d.at.y, b.y)];
-      const inside = shown().filter((m) => m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1).map((m) => m.id);
+      const inside = shown().filter((m) => { const c = drawnAt(m); return c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1; }).map((m) => m.id);
       state.selected = new Set([...d.add, ...inside]);
       paint();
     }
