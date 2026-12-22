@@ -3,7 +3,7 @@
 // Removing keeps the row with status "removed": runs stop using it and old marks keep their look. No two marks
 // share a look or a code (ADR 0044), so every mark stays readable on the sheet. Flag and Condition belong to the
 // engine: their look can change, but they can't be renamed or removed.
-import { toolIcon } from "./review.js?v=20261222133449";
+import { toolIcon } from "./review.js?v=20261222192054";
 
 const SHAPES = ["circle", "square", "diamond", "triangle", "triangle down", "pentagon", "hexagon", "octagon", "star", "plus"];
 const LINES = ["solid", "dashed"];

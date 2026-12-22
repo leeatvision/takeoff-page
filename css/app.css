@@ -394,6 +394,17 @@ form.card button.primary { width: 100%; min-height: 44px; }
 .sv-bar .icon-btn { background: #2a2d33; color: #fff; border-color: #3a3e46; }
 .sv-bar .icon-btn:disabled { opacity: .35; }
 .sv-label { font-weight: 600; font-size: 14px; padding: 0 6px; white-space: nowrap; }
+.sv-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; padding: 0 12px; border-radius: 8px;
+  border: 1px solid #3a3e46; background: #2a2d33; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.sv-tick input { width: 20px; height: 20px; margin: 0; }
+.sv-tick.off { color: #cfd3da; }
+.sv-tick:has(input:disabled) { opacity: .6; cursor: default; }
+/* Phones: arrows on their own line, so the tick stays put whatever the page number's length */
+@media (max-width: 480px) {
+  .sv-bar { column-gap: 4px; }
+  .sv-bar .row:first-child { flex: 0 0 100%; }
+  .sv-tick { padding: 0 8px; gap: 6px; }
+}
 .sv-pct { font-size: 13px; min-width: 44px; text-align: center; color: #cfd3da; }
 .sv-stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 12px; touch-action: none; cursor: zoom-in; }
 .sv-stage.zoomed { place-items: start; cursor: grab; }
