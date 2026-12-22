@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222214847";
-import { ruleChat, suggestions } from "./teach.js?v=20261222214847";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222214847";
-import { arrange } from "./spacing.js?v=20261222214847";
+import { icon } from "./icons.js?v=20261222221254";
+import { ruleChat, suggestions } from "./teach.js?v=20261222221254";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222221254";
+import { arrange } from "./spacing.js?v=20261222221254";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -422,6 +422,7 @@ export async function showReview(ctx, jobId, startPage) {
       marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
       marksOnly.length ? h("button", { onclick: () => editTags(marksOnly) }, icon("tag", 14), marksOnly.length > 1 ? ` Tags on ${marksOnly.length}…` : " Tags…") : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
+      flagsOnly.length === 1 && sel.length === 1 ? h("button", { class: "primary", onclick: () => editFlag(flagsOnly[0]) }, "Edit description") : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
       h("button", { title: "Hide every other kind of mark on the sheets", onclick: () => setFilter(new Set(sel.map(kindOf))) }, "Show only these kinds"),
       sel.length === 1 ? h("button", { title: "Tell Claude something to learn about this one", onclick: () => teachChat.about(aboutText(sel[0])) }, "Tell Claude about this") : null,
@@ -604,9 +605,11 @@ export async function showReview(ctx, jobId, startPage) {
   }
 
   // ---------- changes: saved at once, each one a correction ----------
-  const snap = (m) => ({ tool: m.tool, x: Number(m.x), y: Number(m.y), deleted: !!m.deleted, conditions: [...(m.conditions || [])] });
+  const snap = (m) => ({ tool: m.tool, x: Number(m.x), y: Number(m.y), deleted: !!m.deleted, conditions: [...(m.conditions || [])],
+    ...(m.kind === "flag" ? { text: m.text || "" } : {}) });
   // What to set to put a mark back as it was before a change (older changes didn't record conditions).
-  const restoreOf = (b) => ({ tool: b.tool, x: b.x, y: b.y, deleted: !!b.deleted, ...(Array.isArray(b.conditions) ? { conditions: b.conditions } : {}) });
+  const restoreOf = (b) => ({ tool: b.tool, x: b.x, y: b.y, deleted: !!b.deleted, ...(Array.isArray(b.conditions) ? { conditions: b.conditions } : {}),
+    ...(typeof b.text === "string" ? { text: b.text } : {}) });
   async function commit(action, changes, { record = true } = {}) {
     // changes: [{ mark, after: {tool?, x?, y?, deleted?}, add?: true }]
     if (!changes.length) return;
@@ -689,6 +692,25 @@ export async function showReview(ctx, jobId, startPage) {
      
       h("div", { class: "card modal-card" }, h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `New flag ${ref}`),
         h("button", { class: "link", onclick: close }, "Cancel")), note, h("div", { class: "row" }, save)));
+    document.body.append(overlay); note.focus();
+  }
+  // Fix a flag's wording (Lee, 2026-12-22). Saved like any change: in the log, undoable, and in the next download.
+  function editFlag(m) {
+    const note = h("textarea", { rows: 4, style: "width:100%;max-width:none" }, m.text || "");
+    const close = () => overlay.remove();
+    const save = h("button", { class: "primary" }, "Save");
+    save.addEventListener("click", () => {
+      const text = note.value.trim();
+      if (!text) { note.focus(); return; }
+      close();
+      if (text === (m.text || "")) return;
+      commit("edit flag", [{ mark: m, after: { text }, action: "edit flag" }]);
+      toast(`Flag ${numberOf(m)} saved.`);
+    });
+    const overlay = h("div", { class: "modal", onpointerdown: (e) => { if (e.target === overlay) close(); } },
+      h("div", { class: "card modal-card" }, h("div", { class: "row", style: "justify-content:space-between" },
+        h("h2", { style: "margin:0" }, `Edit flag ${numberOf(m)}`), h("button", { class: "link", onclick: close }, "Cancel")),
+        h("label", {}, "What should be checked here?"), note, h("div", { class: "row" }, save)));
     document.body.append(overlay); note.focus();
   }
   // Condition tags (Lee, 2026-12-22): tick a tag to put it on every picked mark, untick to take it off them all.
@@ -933,6 +955,10 @@ export async function showReview(ctx, jobId, startPage) {
       return [added.size ? `Tagged ${what} ${[...added].join(", ")}` : "", removed.size ? `${added.size ? "; removed" : `Removed`} ${[...removed].join(", ")}${added.size ? "" : ` from ${what}`}` : ""].join("") || `Changed tags on ${what}`;
     }
     const what = (x) => (x.before?.tool || x.after?.tool || "mark");
+    if (r.action === "edit flag") {
+      const t = r.after?.text || "";
+      return `Edited a flag: "${t.slice(0, 50)}${t.length > 50 ? "…" : ""}"`;
+    }
     if (r.action === "change tool") {
       const from = [...new Set(rows.map((x) => x.before?.tool))].join(", ");
       return `Changed ${n > 1 ? n + " marks" : "a mark"} from ${from} to ${r.after?.tool}`;
@@ -992,7 +1018,8 @@ export async function showReview(ctx, jobId, startPage) {
       if (!m || seen.has(m.id)) { if (!m) skipped.push(r); continue; }
       const now = snap(m);
       const same = r.after ? (!now.deleted && now.tool === r.after.tool && Math.abs(now.x - r.after.x) < 0.2 && Math.abs(now.y - r.after.y) < 0.2 &&
-        (!Array.isArray(r.after.conditions) || sameList(now.conditions, r.after.conditions))) : now.deleted;
+        (!Array.isArray(r.after.conditions) || sameList(now.conditions, r.after.conditions)) &&
+        (typeof r.after.text !== "string" || now.text === r.after.text)) : now.deleted;
       if (!same) { skipped.push(r); continue; }
       seen.add(m.id);
       back.push({ mark: m, after: r.action === "add" || !r.before ? { deleted: true } : restoreOf(r.before) });
@@ -1189,7 +1216,7 @@ export async function showReview(ctx, jobId, startPage) {
     const row = msg.new;
     if (!row?.id) return;
     const had = marks.get(row.id);
-    if (had && had.updated_at === row.updated_at && had.tool === row.tool && Number(had.x) === Number(row.x) && Number(had.y) === Number(row.y) && had.deleted === row.deleted && sameList(had.conditions, row.conditions)) return;
+    if (had && had.updated_at === row.updated_at && had.tool === row.tool && Number(had.x) === Number(row.x) && Number(had.y) === Number(row.y) && had.deleted === row.deleted && sameList(had.conditions, row.conditions) && (had.text || "") === (row.text || "")) return;
     if (drag?.kind === "move" && drag.start.some((p) => p.m.id === row.id)) return;
     if (had) Object.assign(had, row); else marks.set(row.id, row);
     if (row.updated_by !== me && row.updated_by !== "run") {
