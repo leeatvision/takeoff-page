@@ -1,9 +1,9 @@
 // Saving a marked or edited PDF (Lee, 2026-12-22): pick the pages, then "Save to Job in Drive" or "Download PDF".
 // Save to Job in Drive puts the PDF in the private bucket and records it (takeoff.drive_saves); the Drive script
 // copies it into the job's folder within 5 minutes and never replaces a file that's there.
-import { CHOICES } from "./download.js?v=20261222231223";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222231223";
-import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222231223";
+import { CHOICES } from "./download.js?v=20261222232716";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232716";
+import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222232716";
 
 const FIELDS = "id,job_id,drive_job_id,file_name,status,error,drive_file_id,saved_name,made_at";
 
