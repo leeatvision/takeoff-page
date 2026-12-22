@@ -466,3 +466,5 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 .job-edit { flex-wrap: wrap; margin-top: 8px; }
 .job-edit input { flex: 1 1 260px; min-width: 0; }
 .job-rename[hidden], .job-edit[hidden] { display: none; }
+/* A heading for each type of mark in the counts, like the PDF's legend (Lee, 2026-12-22) */
+.counts tr.type-row th { text-align: left; padding: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--g100, #f3f4f4); }
