@@ -4,14 +4,15 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222131847";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222132747";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222131847";
-import { showReview } from "./review.js?v=20261222131847";
-import { showLibrary } from "./library.js?v=20261222131847";
-import { showLearning } from "./learning.js?v=20261222131847";
-import { showCosts } from "./costs.js?v=20261222131847";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222131847";
+import { icon } from "./icons.js?v=20261222132747";
+import { showReview } from "./review.js?v=20261222132747";
+import { showLibrary } from "./library.js?v=20261222132747";
+import { showLearning } from "./learning.js?v=20261222132747";
+import { showCosts } from "./costs.js?v=20261222132747";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222132747";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222132747";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -209,11 +210,13 @@ async function showHome() {
       h("p", {}, "You're signed in, but this account isn't on the takeoff app's list. Ask Lee to add it.")));
     return;
   }
-  const [{ data: builders, error: be }, { data: jobs, error: je }] = await Promise.all([
+  const [{ data: builders, error: be }, { data: jobs, error: je }, driveJobs] = await Promise.all([
     sb.from("builders").select("name,source,active").order("name"),
-    sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status").order("created_at", { ascending: false }).limit(50),
+    sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status,drive_job_id").order("created_at", { ascending: false }).limit(50),
+    jobsFromDrive(sb),
   ]);
   if (be || je) throw be || je;
+  const names = await jobNames(sb, jobs.map((j) => j.drive_job_id));
 
   // Builders come from the folder names in a Drive folder, every 15 minutes (Lee, 2026-12-20). Until the first Drive
   // list arrives, people can still add one here.
@@ -223,6 +226,8 @@ async function showHome() {
     fromDrive ? null : h("option", { value: "__new" }, "Add a builder…"));
   const newBuilder = h("input", { type: "text", placeholder: "Builder's name", hidden: true });
   builderSel.addEventListener("change", () => { newBuilder.hidden = builderSel.value !== "__new"; });
+  const picker = driveJobs ? jobPicker({ sb, h, toast }) : null;
+  builderSel.addEventListener("change", () => picker?.setBuilder(builderSel.value === "__new" ? "" : builderSel.value));
   const file = h("input", { type: "file", accept: "application/pdf,.pdf", class: "drop-input" });
   const fileName = h("span", { class: "drop-text" }, "Choose the whole plan set (PDF)");
   file.addEventListener("change", () => { fileName.textContent = file.files[0]?.name || "Choose the whole plan set (PDF)"; });
@@ -230,9 +235,10 @@ async function showHome() {
   const status = h("div", { class: "small muted", style: "margin-top:10px" });
   const go = h("button", { class: "primary", type: "submit" }, "Upload");
   const form = h("form", { class: "card" },
-    h("div", { class: "card-head" }, h("h2", {}, icon("plus", 16), "New job")),
+    h("div", { class: "card-head" }, h("h2", {}, icon("plus", 16), "New takeoff")),
     h("label", {}, "Builder"), builderSel, newBuilder,
     fromDrive ? h("div", { class: "small muted", style: "margin-top:4px" }, "Missing a builder? Add a folder for them in the builders folder on Drive; it shows here within 15 minutes.") : null,
+    picker ? [h("label", {}, "Job"), picker.el] : null,
     h("label", {}, "Plan set"), drop,
     h("div", { style: "margin-top:14px" }, go), status);
   form.addEventListener("submit", async (ev) => {
@@ -246,7 +252,8 @@ async function showHome() {
         const { error } = await sb.from("builders").insert({ name: builder });
         if (error && error.code !== "23505") throw error;
       }
-      const jobId = await uploadPlanSet(file.files[0], builder, (t) => (status.textContent = t));
+      const driveJob = picker ? await picker.settle() : null;
+      const jobId = await uploadPlanSet(file.files[0], builder, driveJob, (t) => (status.textContent = t));
       location.hash = `#/job/${jobId}`;
     } catch (e) {
       status.replaceChildren(h("div", { class: "error" }, e.message || String(e)));
@@ -255,15 +262,15 @@ async function showHome() {
   });
 
   // Jobs as a list of rows that read on a phone too (Lee, 2026-12-20): plan set, builder and date, status on the right.
-  const list = h("div", { class: "card card-flush" }, h("div", { class: "card-head pad" }, h("h2", {}, icon("file", 16), "Recent jobs"),
+  const list = h("div", { class: "card card-flush" }, h("div", { class: "card-head pad" }, h("h2", {}, icon("file", 16), "Recent takeoffs"),
       h("span", { class: "count-badge" }, String(jobs.length))),
     jobs.length ? h("ul", { class: "job-list" }, jobs.map((j) => h("li", {},
       h("a", { href: `#/job/${j.id}` },
         h("span", { class: "job-icon" }, icon("file", 20)),
         h("span", { class: "job-main" }, h("span", { class: "job-name" }, (j.plan_name || "Plan set").replace(/\.pdf$/i, "")),
-          h("span", { class: "job-meta" }, `${j.builder || "No builder"} · ${when(j.created_at)} · ${j.pages || "?"} sheets`)),
+          h("span", { class: "job-meta" }, `${j.builder || "No builder"} · ${names.has(j.drive_job_id) ? names.get(j.drive_job_id) + " · " : ""}${when(j.created_at)} · ${j.pages || "?"} sheets`)),
         statusPill(j.status), icon("next", 18)))))
-      : h("p", { class: "muted pad" }, "No jobs yet."));
+      : h("p", { class: "muted pad" }, "No takeoffs yet."));
   const marked = h("input", { type: "file", accept: "application/pdf,.pdf" });
   const markedMsg = h("div", { class: "small muted", style: "margin-top:8px" });
   marked.addEventListener("change", async () => {
@@ -282,7 +289,7 @@ async function showHome() {
     h("p", { class: "small muted" }, "Upload a marked or edited PDF you downloaded earlier. Its marks become the job's marks again; any changes made to it in another program are saved as corrections."),
     marked, markedMsg);
   main.classList.remove("wide");
-  main.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Jobs"),
+  main.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Takeoffs"),
       h("p", { class: "muted" }, "Upload a plan set, let the takeoff run, then review and correct the marks.")),
     h("div", { class: "home-grid" }, list, h("div", { class: "home-side" }, form, reopen)));
 }
@@ -294,7 +301,7 @@ export function looksLikePdf(head) {
   if (!s.includes("%PDF-")) throw new Error("This file isn't a PDF.");
 }
 
-async function uploadPlanSet(file, builder, say) {
+async function uploadPlanSet(file, builder, driveJob, say) {
   say("Checking the file…");
   const bytes = new Uint8Array(await file.arrayBuffer());
   looksLikePdf(bytes.slice(0, 1024));
@@ -325,7 +332,7 @@ async function uploadPlanSet(file, builder, say) {
   }
   say("Saving the job…");
   const { error: je } = await sb.from("jobs").insert({ id: jobId, builder, plan_name: file.name, plan_bytes: file.size,
-    plan_parts: planParts, pages });
+    plan_parts: planParts, pages, ...(driveJob ? { drive_job_id: driveJob } : {}) });
   if (je) throw je;
   const rows = guesses.map((g, i) => {
     const discipline = (g.number.match(/^[A-Z]+/) || [""])[0];
@@ -427,11 +434,23 @@ async function showJob(id) {
   if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
 
   const active = ACTIVE.includes(job.status);
+  // The upload's job (a folder in the builder's Drive folder): can be set, changed or renamed at any time.
+  let jobPick = null;
+  if (await jobsFromDrive(sb)) {
+    jobPick = jobPicker({ sb, h, toast }, { onPick: async (driveJob) => {
+      const { error } = await sb.from("jobs").update({ drive_job_id: driveJob }).eq("id", id);
+      if (error) throw error;
+      job.drive_job_id = driveJob;
+      toast(driveJob ? "Job saved." : "Job cleared.");
+    } });
+    jobPick.setBuilder(job.builder, job.drive_job_id);
+  }
   const head = h("div", { class: "card" },
     h("div", { class: "row", style: "justify-content:space-between" },
       h("div", {}, h("h1", {}, job.plan_name),
         h("div", { class: "muted small" }, `${job.builder} · ${job.pages} pages · uploaded ${when(job.created_at)} by ${job.created_by}`)),
       statusPill(job.status)),
+    jobPick ? h("div", { style: "margin-bottom:14px" }, h("label", {}, "Job"), jobPick.el) : null,
     resultBlock(job, run));
 
   // Sheet picker
