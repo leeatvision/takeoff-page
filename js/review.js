@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222205240";
-import { ruleChat, suggestions } from "./teach.js?v=20261222205240";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222205240";
-import { arrange } from "./spacing.js?v=20261222205240";
+import { icon } from "./icons.js?v=20261222213418";
+import { ruleChat, suggestions } from "./teach.js?v=20261222213418";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222213418";
+import { arrange } from "./spacing.js?v=20261222213418";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -94,7 +94,7 @@ export function toolIcon(tool, px = 18) {
 }
 
 // The types of mark in the tool list's order, as the engine's legends have them (app/tools.py, order).
-const FAMILIES = ["Light", "Receptacle", "Switch", "Detector", "Fan", "Equipment", "Doorbell", "Panel"];
+const FAMILIES = ["Light", "Receptacle", "Switch", "Detector", "Fan", "Equipment", "Panel", "Low voltage"];
 
 // ---------- the review page ----------
 export async function showReview(ctx, jobId, startPage) {
@@ -433,6 +433,18 @@ export async function showReview(ctx, jobId, startPage) {
     return `Mark ${m.ref} (${m.tool}${m.run_tool && m.run_tool !== m.tool ? `, the run said ${m.run_tool}` : ""}) on ${where}${m.legend_words ? `, legend words "${m.legend_words}"` : ""}${m.text ? `; Claude's note: "${m.text}"` : ""}`;
   }
   let countScope = "sheet";
+  // How many of one kind carry tags, like the PDF's legend: each tagged mark is in the one line with exactly its tags,
+  // so nothing counts twice; the rest of the total has none and gets no line (Lee, 2026-12-22).
+  function byTag(list) {
+    const c = new Map();
+    for (const m of list) {
+      const tags = [...new Set(m.conditions || [])].sort(); const name = tags.join(" + ");
+      if (!name) continue;
+      if (!c.has(name)) c.set(name, { name, tags: tags.length, marks: [] });
+      c.get(name).marks.push(m);
+    }
+    return [...c.values()].sort((a, b) => a.tags - b.tags || b.marks.length - a.marks.length || a.name.localeCompare(b.name));
+  }
   // The marks list: each kind's symbol, code, name and count, with a tick box to show or hide it on the sheets.
   const allKinds = () => new Set([...marks.values()].filter((m) => !m.deleted).map(kindOf));
   const isShown = (kind) => !state.filter || state.filter.has(kind);
@@ -462,9 +474,12 @@ export async function showReview(ctx, jobId, startPage) {
     const rows = names.flatMap((n, i) => [i && familyOf(n) === familyOf(names[i - 1]) ? null
       : h("tr", { class: "type-row" }, h("th", { colspan: 5, scope: "colgroup" }, familyOf(n))), h("tr", { class: isShown(n) ? "" : "off", style: pickRow(n) ? "cursor:pointer" : "", onclick: pickRow(n) },
       h("td", {}, tick(n)), h("td", {}, toolIcon(tools.get(n), 14)), h("td", { class: "small" }, tools.get(n)?.code || ""), h("td", {}, n),
-      h("td", { class: "num" }, String((countScope === "sheet" ? sheet.get(n) : all.get(n)) || 0)))]).filter(Boolean);
-    if (flagsIn) rows.push(h("tr", { class: isShown("Flag") ? "" : "off" }, h("td", {}, tick("Flag")), h("td", {}, toolIcon(tools.get("Flag"), 14)),
-      h("td", { class: "small" }, ""), h("td", {}, "Flags (open)"), h("td", { class: "num" }, String(flagsIn))));
+      h("td", { class: "num" }, String((countScope === "sheet" ? sheet.get(n) : all.get(n)) || 0))),
+      ...byTag((countScope === "sheet" ? here : live).filter((m) => m.tool === n)).map((g) => h("tr", { class: "sub-row" + (isShown(n) ? "" : " off"),
+        style: pickRow(n) ? "cursor:pointer" : "", onclick: pickRow(n) ? () => { state.selected = new Set(g.marks.map((m) => m.id)); paint(); } : null },
+        h("td", { colspan: 3 }), h("td", {}, h("span", { class: "sub-line" }, h("span", {}, g.name), h("span", {}, String(g.marks.length)))), h("td", {})))]).filter(Boolean);
+    if (flagsIn) rows.push(h("tr", { class: "type-row" }, h("th", { colspan: 5, scope: "colgroup" }, "Flags")), h("tr", { class: isShown("Flag") ? "" : "off" }, h("td", {}, tick("Flag")), h("td", {}, toolIcon(tools.get("Flag"), 14)),
+      h("td", { class: "small" }, ""), h("td", {}, "Open flags"), h("td", { class: "num" }, String(flagsIn))));
     countBox.replaceChildren(
       h("div", { class: "card-head" }, h("h2", {}, icon("list", 16), countScope === "sheet" ? `Marks on ${label(state.page)}` : "Marks, whole job"), scopeBtn),
       h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tick the marks to show on the sheets. ",
@@ -472,7 +487,7 @@ export async function showReview(ctx, jobId, startPage) {
       h("div", { class: "row small", style: "margin-bottom:6px" }, h("button", { class: "link", onclick: () => setFilter(null) }, "Show all"),
         h("button", { class: "link", onclick: () => setFilter(new Set(["(none)"])) }, "Hide all"),
         h("a", { href: "#/library", style: "margin-left:auto" }, "Add or edit marks in the library")),
-      rows.length ? h("table", { class: "counts" }, h("tbody", {}, rows)) : h("p", { class: "small muted" }, "No marks."),
+      rows.length ? h("table", { class: "counts" }, h("thead", {}, h("tr", {}, h("th", { colspan: 3 }), h("th", {}, h("span", { class: "sub-line" }, h("span", {}, "Mark"), h("span", {}, "By tag"))), h("th", { class: "num" }, "Total"))), h("tbody", {}, rows)) : h("p", { class: "small muted" }, "No marks."),
       h("div", { class: "count-foot" }, h("div", {}, h("b", {}, String(countScope === "sheet" ? here.length : live.length)), h("span", {}, countScope === "sheet" ? "on this sheet" : "counted in all")),
         h("div", {}, h("b", {}, String(live.length)), h("span", {}, "in the job"))));
   }
@@ -828,28 +843,51 @@ export async function showReview(ctx, jobId, startPage) {
   let listScope = "sheet";
   const listFind = h("input", { type: "search", placeholder: "Find M144, RC, Pendant, flag…", style: "width:100%;max-width:none" });
   const listRows = h("div", { class: "num-list" });
+  // Pick tags to list only the marks that carry all of them; "No tag" lists the marks without any (Lee, 2026-12-22).
+  const NO_TAG = "";
+  let listTags = new Set();
+  const listTagBar = h("div", { class: "tag-chips", role: "group", "aria-label": "Filter by tag" });
+  const hasTags = (m) => !listTags.size || (m.kind === "mark" && (listTags.has(NO_TAG) ? !(m.conditions || []).length : [...listTags].every((c) => (m.conditions || []).includes(c))));
+  function pickTag(c) {
+    if (c === null) listTags = new Set();
+    else if (listTags.has(c)) listTags.delete(c);
+    else { if (c === NO_TAG) listTags.clear(); else listTags.delete(NO_TAG); listTags.add(c); }
+    paintMarkList();
+  }
   const listScopeBtn = h("button", { class: "small", onclick: () => { listScope = listScope === "sheet" ? "job" : "sheet"; paintMarkList(); } });
   listFind.addEventListener("input", () => paintMarkList());
   listBox.append(h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, "Numbered marks"), listScopeBtn),
     h("p", { class: "small muted", style: "margin:4px 0 8px" }, "Tap a mark or flag to go to it on the sheet. The Numbers button shows these numbers on the sheet."),
-    listFind, listRows);
+    listFind, listTagBar, listRows);
   function paintMarkList() {
     listScopeBtn.textContent = listScope === "sheet" ? "Show whole job" : "Show this sheet only";
     const q = listFind.value.trim().toLowerCase();
     const all = [...marks.values()].filter((m) => !m.deleted && (listScope === "job" || m.page === state.page));
+    const kinds = [...new Set([...CONDITIONS.map((c) => c.condition), ...all.flatMap((m) => m.conditions || [])])];
+    const chip = (c, name, n) => h("button", { class: "tag-chip" + ((c === null ? !listTags.size : listTags.has(c)) ? " on" : ""),
+      "aria-pressed": String(c === null ? !listTags.size : listTags.has(c)), onclick: () => pickTag(c) }, name, h("b", {}, String(n)));
+    listTagBar.replaceChildren(chip(null, "All", all.length),
+      ...kinds.map((c) => [c, all.filter((m) => (m.conditions || []).includes(c)).length]).filter(([c, n]) => n || listTags.has(c)).map(([c, n]) => chip(c, c, n)),
+      chip(NO_TAG, "no tag", all.filter((m) => m.kind === "mark" && !(m.conditions || []).length).length));
     const hits = all.filter((m) => {
+      if (!hasTags(m)) return false;
       if (!q) return true;
       const t = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
-      return numberOf(m).toLowerCase() === q || numberOf(m).toLowerCase().startsWith(q) || (t?.code || "").toLowerCase() === q ||
+      return numberOf(m).toLowerCase() === q || numberOf(m).toLowerCase().startsWith(q) || (t?.code || "").toLowerCase() === q || (m.conditions || []).some((c) => c.toLowerCase().includes(q)) ||
         (m.tool || "").toLowerCase().includes(q) || (m.kind === "flag" && ("flag".startsWith(q) || (m.text || "").toLowerCase().includes(q)));
     }).sort((a, b) => a.page - b.page || (a.kind === "flag") - (b.kind === "flag") || (/^A-/.test(a.ref) - /^A-/.test(b.ref)) ||
       String(a.ref).localeCompare(String(b.ref), undefined, { numeric: true }));
     const shown = hits.slice(0, 300);
+    const here = hits.filter((m) => m.page === state.page);
+    if (listTags.size) listTagBar.append(h("div", { class: "row small", style: "width:100%" },
+      h("span", {}, `${hits.length} mark${hits.length === 1 ? "" : "s"}${listTags.size > 1 ? " with all of these tags" : ""}`),
+      here.length ? h("button", { class: "link", onclick: () => { state.selected = new Set(here.map((m) => m.id)); setFilter(null); viewer.scrollIntoView({ behavior: "smooth", block: "start" }); } }, `Select ${here.length === 1 ? "it" : `these ${here.length}`} on the sheet`) : ""));
     listRows.replaceChildren(...shown.map((m) => {
       const t = m.kind === "flag" ? tools.get("Flag") : tools.get(m.tool);
       return h("button", { class: "num-row" + (state.selected.has(m.id) ? " on" : ""), onclick: () => { showMark(m); viewer.scrollIntoView({ behavior: "smooth", block: "start" }); } },
         h("b", { class: "num" }, numberOf(m)), t ? toolIcon(t, 16) : "", h("span", { class: "num-code" }, m.kind === "flag" ? "" : (t?.code || "")),
         h("span", { class: "num-name" }, m.kind === "flag" ? (m.text || "Flag") : m.tool),
+        ...(m.conditions || []).map((c) => h("span", { class: "tag-badge" }, c)),
         listScope === "job" ? h("span", { class: "muted" }, `sheet ${m.sheet || label(m.page)}`) : "");
     }), ...(hits.length > shown.length ? [h("p", { class: "small muted" }, `Showing 300 of ${hits.length}. Type a number or name to narrow.`)] : []),
       ...(hits.length ? [] : [h("p", { class: "small muted" }, all.length ? "Nothing matches." : "No marks on this sheet.")]));
