@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222221254";
-import { ruleChat, suggestions } from "./teach.js?v=20261222221254";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222221254";
-import { arrange } from "./spacing.js?v=20261222221254";
+import { icon } from "./icons.js?v=20261222224613";
+import { ruleChat, suggestions } from "./teach.js?v=20261222224613";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222224613";
+import { arrange } from "./spacing.js?v=20261222224613";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -156,7 +156,7 @@ export async function showReview(ctx, jobId, startPage) {
 
   const state = {
     page: pages.includes(startPage) ? startPage : (markPages.sort((a, b) => a - b)[0] || pages[0]),
-    selected: new Set(), adding: null, filter: null, boxMode: false, multi: false, hlMode: false, hl: null, showNums: !!localStorage.getItem("takeoff.showNums"), undo: [], busy: 0,
+    selected: new Set(), adding: null, copying: null, filter: null, boxMode: false, multi: false, hlMode: false, hl: null, showNums: !!localStorage.getItem("takeoff.showNums"), undo: [], busy: 0,
     view: { s: 1, tx: 0, ty: 0 }, W: 0, H: 0, pdfPage: null, base: null, baseScale: 1,
   };
 
@@ -423,6 +423,7 @@ export async function showReview(ctx, jobId, startPage) {
       marksOnly.length ? h("button", { onclick: () => editTags(marksOnly) }, icon("tag", 14), marksOnly.length > 1 ? ` Tags on ${marksOnly.length}…` : " Tags…") : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, marksOnly.length > 1 ? `Delete ${marksOnly.length}` : "Delete") : null,
       flagsOnly.length === 1 && sel.length === 1 ? h("button", { class: "primary", onclick: () => editFlag(flagsOnly[0]) }, "Edit description") : null,
+      h("button", { title: "Place copies of these on the sheet: each tap places one more", onclick: () => setCopying(sel) }, icon("copy", 14), sel.length > 1 ? ` Copy ${sel.length}…` : " Copy…"),
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, flagsOnly.length > 1 ? `Resolve ${flagsOnly.length} flags` : "Resolve flag") : null,
       h("button", { title: "Hide every other kind of mark on the sheets", onclick: () => setFilter(new Set(sel.map(kindOf))) }, "Show only these kinds"),
       sel.length === 1 ? h("button", { title: "Tell Claude something to learn about this one", onclick: () => teachChat.about(aboutText(sel[0])) }, "Tell Claude about this") : null,
@@ -554,7 +555,27 @@ export async function showReview(ctx, jobId, startPage) {
     document.body.append(overlay); paintList(); search.focus();
   }
   function setAdding(tool) {
-    state.adding = tool; state.selected.clear(); state.multi = false; paint(); paintTools();
+    state.adding = tool; state.copying = null; state.selected.clear(); state.multi = false; paint(); paintTools();
+  }
+  // Copy marks and flags (Lee, 2026-12-22): pick them, press Copy, then tap the sheet (any sheet) to place a copy of
+  // the group there, as often as needed. Each copy is a new mark or flag with the next number, the same kind, tags
+  // and flag wording, saved as an add. (Not the "counted on another sheet" duplicates the run marks.)
+  function setCopying(list) {
+    if (!list.length) return;
+    const cx = list.reduce((a, m) => a + Number(m.x), 0) / list.length, cy = list.reduce((a, m) => a + Number(m.y), 0) / list.length;
+    state.copying = list.map((m) => ({ kind: m.kind, tool: m.tool, text: m.text || "", conditions: [...(m.conditions || [])],
+      dx: Number(m.x) - cx, dy: Number(m.y) - cy }));
+    state.adding = null; state.multi = false; state.boxMode = false; state.hlMode = false; state.selected.clear();
+    paint(); paintTools();
+    viewer.scrollIntoView({ behavior: "smooth", block: "start" });  // on a phone the Copy button sits below the sheet
+  }
+  function copyAt(x, y) {
+    const made = state.copying.map((c) => ({ mark: { id: crypto.randomUUID(), job_id: jobId, ref: null, kind: c.kind, page: state.page,
+      sheet: label(state.page), tool: c.tool, x: round1(x + c.dx), y: round1(y + c.dy), text: c.text, conditions: [...c.conditions],
+      duplicate: false, sure: true, run_tool: null, added_by: me, deleted: false }, after: {}, add: true, action: "add" }));
+    for (const c of made) { c.mark.ref = nextRef(c.mark.kind === "flag" ? "F" : "M"); marks.set(c.mark.id, c.mark); }
+    commit("add", made);
+    toast(`Placed ${made.length} cop${made.length > 1 ? "ies" : "y"}: ${made.map((c) => c.mark.ref).join(", ")}. Tap again for more, or Stop.`);
   }
   function setMulti(on) {
     state.multi = on;
@@ -563,14 +584,20 @@ export async function showReview(ctx, jobId, startPage) {
   }
   // The bar on the sheet while picking several: how many, and what to do with them.
   // The phone's "Esc" (Lee): leave add mode or "Select several" from the bar on the sheet or the toolbar button.
-  function stopModes() { state.adding = null; state.multi = false; state.boxMode = false; state.hlMode = false; paint(); paintTools(); }
+  function stopModes() { state.adding = null; state.copying = null; state.multi = false; state.boxMode = false; state.hlMode = false; paint(); paintTools(); }
   function setHlMode(on) {
     state.hlMode = on;
     if (on) { state.adding = null; state.boxMode = false; state.multi = false; state.selected.clear(); }
     paint(); paintTools();
   }
   function paintMultiBar() {
-    multiBar.hidden = !state.multi && !state.adding;
+    multiBar.hidden = !state.multi && !state.adding && !state.copying;
+    if (state.copying) {
+      const n = state.copying.length;
+      multiBar.replaceChildren(h("button", { class: "rv-stop", onclick: stopModes }, "✕ Stop copying"),
+        h("b", {}, icon("copy", 14), ` Copy of ${n} ${n > 1 ? "items" : state.copying[0].kind}: tap the sheet to place it`));
+      return;
+    }
     if (state.adding) {
       multiBar.replaceChildren(h("button", { class: "rv-stop", onclick: stopModes }, "✕ Stop adding"),
         h("b", {}, toolIcon(state.adding, 14), ` ${state.adding.code || "Flag"}: tap the sheet`),
@@ -585,6 +612,7 @@ export async function showReview(ctx, jobId, startPage) {
       h("b", {}, sel.length ? `${sel.length} picked` : "Tap marks to pick them"),
       marksOnly.length ? h("button", { class: "primary", onclick: () => pickTool(`Change ${marksOnly.length} mark${marksOnly.length > 1 ? "s" : ""} to…`, (tool) => retool(marksOnly, tool)) },
         marksOnly.length > 1 ? `Change all ${marksOnly.length} to…` : "Change to…") : null,
+      sel.length ? h("button", { onclick: () => setCopying(sel) }, `Copy ${sel.length}…`) : null,
       marksOnly.length ? h("button", { onclick: () => remove(marksOnly) }, `Delete ${marksOnly.length}`) : null,
       flagsOnly.length ? h("button", { onclick: () => remove(flagsOnly) }, `Resolve ${flagsOnly.length}`) : null,
       sel.length ? h("button", { class: "link", onclick: () => { state.selected.clear(); paint(); } }, "Clear") : null,
@@ -598,7 +626,7 @@ export async function showReview(ctx, jobId, startPage) {
     multiBtn.classList.toggle("on", state.multi);
     numBtn.classList.toggle("on", state.showNums);
     multiBtn.replaceChildren(...tb("tap", state.multi ? "Select several: on" : "Select several"));
-    viewer.classList.toggle("adding", !!state.adding);
+    viewer.classList.toggle("adding", !!state.adding || !!state.copying);
     viewer.classList.toggle("hl-mode", state.hlMode);
     hlBtn.replaceChildren(...tb("highlighter", state.hlMode ? "Highlight: on" : "Highlight"));
     undoBtn.disabled = !state.undo.length;
@@ -625,7 +653,7 @@ export async function showReview(ctx, jobId, startPage) {
     state.busy++; paintSaving();
     try {
       const adds = done.filter((c) => c.add).map((c) => ({ id: c.mark.id, job_id: jobId, ref: c.mark.ref, kind: c.mark.kind,
-        page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y, text: c.mark.text || "" }));
+        page: c.mark.page, sheet: c.mark.sheet, tool: c.mark.tool, x: c.mark.x, y: c.mark.y, text: c.mark.text || "", conditions: c.mark.conditions || [] }));
       for (let tries = 0; adds.length; tries++) {
         const { error } = await sb.from("marks").insert(adds);
         if (!error) break;
@@ -1080,7 +1108,7 @@ export async function showReview(ctx, jobId, startPage) {
     const at = toSheet(ev);
     const pan = ev.button === 1 || spaceDown;
     if (pan) { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, view: { ...state.view } }; }
-    else if (state.adding) { drag = { kind: "add", x: ev.clientX, y: ev.clientY, at }; }
+    else if (state.adding || state.copying) { drag = { kind: "add", x: ev.clientX, y: ev.clientY, at }; }
     else if (state.hlMode) { drag = { kind: "hlbox", x: ev.clientX, y: ev.clientY, at }; }
     else if (g) {
       const id = g.dataset.id;
@@ -1159,7 +1187,7 @@ export async function showReview(ctx, jobId, startPage) {
       if (state.selected.has(d.toggle)) state.selected.delete(d.toggle); else state.selected.add(d.toggle);
       paint();
     } else if (d.kind === "pan" && d.click && !d.moved && state.selected.size && !state.multi) { state.selected.clear(); paint(); }
-    if (d.kind === "add" && !d.moved) addAt(d.at.x, d.at.y);
+    if (d.kind === "add" && !d.moved) { if (state.copying) copyAt(d.at.x, d.at.y); else addAt(d.at.x, d.at.y); }
     if (d.kind === "move" && d.moved) {
       const moved = d.start.map((p) => ({ mark: p.m, after: { x: p.m.x, y: p.m.y } }));
       d.start.forEach((p) => { p.m.x = p.x; p.m.y = p.y; }); // commit records "before" from these
@@ -1192,7 +1220,7 @@ export async function showReview(ctx, jobId, startPage) {
   viewer.addEventListener("keydown", (ev) => {
     if (ev.target !== viewer) return;
     if (ev.key === " ") { spaceDown = true; ev.preventDefault(); }
-    if (ev.key === "Escape") { state.adding = null; state.selected.clear(); state.boxMode = false; state.multi = false; state.hlMode = false; state.hl = null; paint(); paintTools(); }
+    if (ev.key === "Escape") { state.adding = null; state.copying = null; state.selected.clear(); state.boxMode = false; state.multi = false; state.hlMode = false; state.hl = null; paint(); paintTools(); }
     if ((ev.key === "Delete" || ev.key === "Backspace") && state.selected.size) { ev.preventDefault(); remove([...state.selected].map((k) => marks.get(k)).filter(Boolean)); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { ev.preventDefault(); state.selected = new Set(shown().map((m) => m.id)); paint(); }
