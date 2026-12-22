@@ -1,6 +1,6 @@
 // The Takeoffs list on the home page: search, filters and sorting (Lee, 2026-12-22). Every takeoff's record is
 // loaded once behind sign-in and narrowed here, so typing answers at once. Nothing is kept in this repo.
-import { icon } from "./icons.js?v=20261222234708";
+import { icon } from "./icons.js?v=20261222235013";
 
 const PAGE = 50;            // rows shown before "Show more"
 const LIMIT = 1000;         // the database's own limit for one request
