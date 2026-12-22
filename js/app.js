@@ -4,18 +4,18 @@
 // review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222232825";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222234530";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222232825";
-import { showReview } from "./review.js?v=20261222232825";
-import { showLibrary } from "./library.js?v=20261222232825";
-import { estimateRun } from "./estimate.js?v=20261222232825";
-import { showLearning } from "./learning.js?v=20261222232825";
-import { showCosts } from "./costs.js?v=20261222232825";
-import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261222232825";
-import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232825";
-import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222232825";
-import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222232825";
+import { icon } from "./icons.js?v=20261222234530";
+import { showReview } from "./review.js?v=20261222234530";
+import { showLibrary } from "./library.js?v=20261222234530";
+import { estimateRun } from "./estimate.js?v=20261222234530";
+import { showLearning } from "./learning.js?v=20261222234530";
+import { showCosts } from "./costs.js?v=20261222234530";
+import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261222234530";
+import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222234530";
+import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222234530";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222234530";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -438,12 +438,17 @@ async function showJob(id) {
     } });
     jobPick.setBuilder(job.builder, job.drive_job_id);
   }
-  const head = h("div", { class: "card" },
-    h("div", { class: "row", style: "justify-content:space-between" },
-      h("div", {}, h("h1", {}, job.plan_name),
-        h("div", { class: "muted small" }, `${job.builder} · ${job.pages} pages · uploaded ${when(job.created_at)} by ${job.created_by}`)),
+  const head = h("div", { class: "card job-card" },
+    h("div", { class: "job-top" },
+      h("div", { class: "job-icon" }, icon("file", 24)),
+      h("div", { class: "job-title" },
+        h("h1", {}, job.plan_name),
+        h("div", { class: "job-meta" },
+          metaChip("building", job.builder), metaChip("layers", `${job.pages} pages`),
+          metaChip("calendar", `Uploaded ${when(job.created_at)}`), metaChip("user", job.created_by))),
       statusPill(job.status)),
-    jobPick ? h("div", { style: "margin-bottom:14px" }, h("label", {}, "Job"), jobPick.el) : null,
+    jobPick ? h("div", { class: "job-row" }, h("span", { class: "field-label" }, icon("folder", 15), "Job"), jobPick.el)
+      : null,
     resultBlock(job, run));
 
   // Sheet picker
@@ -600,32 +605,79 @@ function resultBlock(job, run) {
       cancelRunBox(job));
   }
   const parts = [];
-  parts.push(h("p", {}, job.message || ""));
+  const st = runStats(job.message);
+  if (st) {
+    parts.push(h("div", { class: "stat-row" },
+      statTile(`${st.read} / ${st.chosen}`, "Sheets read"), statTile(st.items, "Items marked"),
+      statTile(st.notes, "Notes"), statTile(st.flags, "Flags", st.flags ? "warn" : ""),
+      st.skipped ? statTile(st.skipped, "Skipped by you", "muted") : null));
+    if (st.rest) parts.push(h("p", { class: "job-note" }, icon("bulb", 16), h("span", {}, st.rest)));
+  } else if (job.message) {
+    parts.push(h("p", { class: "job-note" }, h("span", {}, job.message)));
+  }
+  const panels = h("div", { class: "job-panels" });
   if (job.outputs && job.outputs.length) {
-    const review = h("a", { class: "button primary", href: `#/job/${job.id}/review` }, "Review and edit marks");
-    const btn = h("button", {}, "Save the run's marked PDF");
+    const review = h("a", { class: "button primary", href: `#/job/${job.id}/review` }, icon("pencil", 17), "Review and edit marks");
+    const btn = h("button", {}, icon("download", 17), "Save the run's marked PDF");
     btn.addEventListener("click", () => saveMarked(job, btn));
-    parts.push(h("div", { class: "row" }, review, btn));
+    const actions = h("div", { class: "job-actions" }, review, btn);
     if (job.edited_outputs?.length) {
-      const ed = h("button", {}, "Save the last edited PDF");
+      const ed = h("button", {}, icon("download", 17), "Save the last edited PDF");
       ed.addEventListener("click", () => saveMarked({ ...job, outputs: job.edited_outputs }, ed, "edited"));
-      parts.at(-1).append(ed);
+      actions.append(ed);
     }
-    const saves = h("div");
-    driveSaves({ sb, h }, job.id, when).then((el) => el && saves.replaceChildren(el));
-    parts.push(saves);
+    parts.push(actions);
     if (job.marks_status === "loading") parts.push(h("div", { class: "notice" }, "Reading marks back for editing on GitHub (about a minute)…"));
-    if (job.edit_message && job.marks_status !== "loading") parts.push(h("p", { class: "small muted" }, job.edit_message));
+    const left = h("div", { class: "job-panel" });
+    if (job.edit_message && job.marks_status !== "loading") left.append(editPanel(job.edit_message));
+    const saves = h("div");
+    driveSaves({ sb, h, icon }, job.id, when).then((el) => el && saves.replaceChildren(el));
+    left.append(saves);
+    panels.append(left);
   }
   if (run) {
     const tokens = (run.input_tokens || 0) + (run.output_tokens || 0) + (run.cache_read_tokens || 0) + (run.cache_write_tokens || 0);
-    parts.push(h("dl", { class: "kv", style: "margin-top:14px" },
-      h("dt", {}, "Claude cost"), h("dd", {}, `${money(run.dollars)} (cap ${money(run.cap_dollars)}${run.stopped_at_cap ? ", reached" : ""})`),
-      h("dt", {}, "Time"), h("dd", {}, run.seconds != null ? `${Math.round(run.seconds / 6) / 10} minutes` : ""),
-      h("dt", {}, "Tokens"), h("dd", {}, `${tokens.toLocaleString()} in ${run.claude_calls} Claude calls`),
-      h("dt", {}, "Run"), h("dd", {}, `${when(run.started_at)}${job.estimate_dollars != null ? ` · estimate was up to ${money(job.estimate_dollars)}` : ""}`)));
+    panels.append(h("div", { class: "job-panel" },
+      h("div", { class: "panel-label" }, "This run"),
+      h("div", { class: "run-grid" },
+        runFact("dollar", "Claude cost", money(run.dollars), `cap ${money(run.cap_dollars)}${run.stopped_at_cap ? ", reached" : ""}`),
+        runFact("clock", "Time", run.seconds != null ? `${Math.round(run.seconds / 6) / 10} min` : "-", ""),
+        runFact("cpu", "Tokens", tokens >= 1e6 ? `${(tokens / 1e6).toFixed(1)}M` : tokens.toLocaleString(), `${run.claude_calls} Claude calls`),
+        runFact("calendar", "Run", when(run.started_at),
+          job.estimate_dollars != null ? `estimate was up to ${money(job.estimate_dollars)}` : ""))));
   }
+  if (panels.childElementCount) parts.push(panels);
   return h("div", {}, parts);
+}
+
+// The run's summary sentence as numbers, when it has the usual shape; anything after it stays as words.
+function runStats(message) {
+  const m = /^Read (\d+) of (\d+) chosen sheets: (\d+) items marked, (\d+) notes, (\d+) flags\.(?: (\d+) skipped by you\.)?\s*([\s\S]*)$/.exec(message || "");
+  if (!m) return null;
+  const n = (x) => Number(x || 0);
+  return { read: n(m[1]), chosen: n(m[2]), items: n(m[3]), notes: n(m[4]), flags: n(m[5]), skipped: n(m[6]), rest: m[7].trim() };
+}
+function statTile(value, label, kind = "") {
+  return h("div", { class: `stat ${kind}` }, h("div", { class: "stat-value" }, String(value)), h("div", { class: "stat-label" }, label));
+}
+function metaChip(name, text) {
+  return text ? h("span", { class: "meta-chip" }, icon(name, 14), text) : null;
+}
+function runFact(name, label, value, sub) {
+  return h("div", { class: "run-fact" }, h("div", { class: "run-fact-icon" }, icon(name, 16)),
+    h("div", {}, h("div", { class: "run-fact-label" }, label), h("div", { class: "run-fact-value" }, value),
+      sub ? h("div", { class: "run-fact-sub" }, sub) : null));
+}
+// "Edited in review: 649 items marked, 76 notes, 14 flags open; 46 marks changed from the run. Run: ..." as chips.
+function editPanel(text) {
+  const m = /^Edited in review: (\d+) items marked, (\d+) notes, (\d+) flags open; (\d+) marks changed from the run\./.exec(text);
+  return h("div", { class: "edit-panel" }, h("div", { class: "panel-label" }, "Latest edit in review"),
+    m ? h("div", { class: "edit-chips" },
+      h("span", { class: "meta-chip" }, h("b", {}, m[1]), " items marked"),
+      h("span", { class: "meta-chip" }, h("b", {}, m[4]), " changed from the run"),
+      h("span", { class: `meta-chip${Number(m[3]) ? " warn" : ""}` }, h("b", {}, m[3]), " flags open"),
+      h("span", { class: "meta-chip" }, h("b", {}, m[2]), " notes"))
+      : h("p", { class: "small muted" }, text));
 }
 
 // Cancel run: asks once on the page (no pop-up), then the start-run function stops the GitHub job so spending stops.
