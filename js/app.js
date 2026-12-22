@@ -4,15 +4,15 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222133449";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222192054";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222133449";
-import { showReview } from "./review.js?v=20261222133449";
-import { showLibrary } from "./library.js?v=20261222133449";
-import { showLearning } from "./learning.js?v=20261222133449";
-import { showCosts } from "./costs.js?v=20261222133449";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222133449";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222133449";
+import { icon } from "./icons.js?v=20261222192054";
+import { showReview } from "./review.js?v=20261222192054";
+import { showLibrary } from "./library.js?v=20261222192054";
+import { showLearning } from "./learning.js?v=20261222192054";
+import { showCosts } from "./costs.js?v=20261222192054";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222192054";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222192054";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -483,7 +483,7 @@ async function showJob(id) {
   const preview = h("div", { id: "preview" }, h("p", { class: "muted small" }, "Click a sheet to see it here. Click the picture to open it full screen and zoom."));
   const openBig = (pageNo) => openSheetViewer(job, sheets.map((s) => s.page), pageNo, (p) => {
     selected = p; paintTable(); showPreview(job, p, preview, openBig);
-  });
+  }, { locked: active, chosen: (p) => sheets.find((s) => s.page === p).chosen, set: (p, value) => setChosen([p], value) });
   let selected = null;
   const thumbObserver = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); queueThumb(job, Number(e.target.dataset.page), e.target); }
@@ -524,7 +524,7 @@ async function showJob(id) {
         h("button", { disabled: active, onclick: () => setChosen("suggested", true) }, "Tick suggested"),
         h("button", { disabled: active, onclick: () => setChosen("all", true) }, "Tick all"),
         h("button", { disabled: active, onclick: () => setChosen("all", false) }, "Untick all"))),
-    h("p", { class: "small muted" }, "Untick the sheets to skip; they're listed as \"skipped by you\". Click a sheet to see it beside the list; click that picture (or double-click a sheet) to open it full screen and zoom. The run reads each sheet's number and name from its title block."),
+    h("p", { class: "small muted" }, "Untick the sheets to skip; they're listed as \"skipped by you\". Click a sheet to see it beside the list; click that picture (or double-click a sheet) to open it full screen and zoom, where you can tick or untick it too. The run reads each sheet's number and name from its title block."),
     h("div", { class: "scroll" }, grid));
 
   const side = h("div", { class: "sticky" },
@@ -739,7 +739,8 @@ async function showPreview(job, pageNo, box, onOpen) {
 }
 
 // Full-screen sheet viewer: wheel / pinch / buttons zoom, drag pans, arrows flip sheets, Esc closes.
-function openSheetViewer(job, pages, startPage, onPage) {
+// `pick` ticks and unticks the sheet on show: { locked, chosen(page), set(page, value) }.
+function openSheetViewer(job, pages, startPage, onPage, pick) {
   document.querySelector(".sv")?.remove();
   let idx = Math.max(0, pages.indexOf(startPage));
   let zoom = 1, fitW = 0, natW = 0, natH = 0, token = 0;
@@ -750,8 +751,18 @@ function openSheetViewer(job, pages, startPage, onPage) {
   const btn = (name, title, fn) => h("button", { class: "icon-btn", title, "aria-label": title, onclick: fn }, icon(name, 18));
   const prevB = btn("prev", "Previous sheet (←)", () => go(-1));
   const nextB = btn("next", "Next sheet (→)", () => go(1));
+  const tick = h("input", { type: "checkbox", onchange: async () => {
+    tick.disabled = true; // one save at a time, so quick taps can't land out of order
+    await pick.set(pages[idx], tick.checked);
+    paintTick(); // the sheet on show may have changed, or the save may have failed
+  } });
+  const tickBox = h("label", { class: "sv-tick" }, tick, "Read this sheet");
+  function paintTick() {
+    tick.checked = pick.chosen(pages[idx]); tick.disabled = pick.locked;
+    tickBox.classList.toggle("off", !tick.checked);
+  }
   const bar = h("div", { class: "sv-bar" },
-    h("div", { class: "row" }, prevB, label, nextB),
+    h("div", { class: "row" }, prevB, label, nextB), tickBox,
     h("div", { class: "row" }, h("button", { class: "icon-btn", title: "Zoom out", "aria-label": "Zoom out",
       onclick: () => setZoom(zoom / 1.25) }, h("span", { style: "font-size:22px;line-height:1" }, "−")), pct, btn("plus", "Zoom in", () => setZoom(zoom * 1.25)),
       btn("fit", "Fit (0)", () => setZoom(1)), btn("x", "Close (Esc)", close)));
@@ -781,6 +792,7 @@ function openSheetViewer(job, pages, startPage, onPage) {
     const pageNo = pages[idx], my = ++token;
     label.textContent = `Page ${pageNo} · ${idx + 1} of ${pages.length}`;
     prevB.disabled = idx === 0; nextB.disabled = idx === pages.length - 1;
+    paintTick();
     onPage?.(pageNo);
     try {
       const doc = await planDoc(job);
