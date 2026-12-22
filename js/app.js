@@ -4,15 +4,16 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222192054";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222195753";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222192054";
-import { showReview } from "./review.js?v=20261222192054";
-import { showLibrary } from "./library.js?v=20261222192054";
-import { showLearning } from "./learning.js?v=20261222192054";
-import { showCosts } from "./costs.js?v=20261222192054";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222192054";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222192054";
+import { icon } from "./icons.js?v=20261222195753";
+import { showReview } from "./review.js?v=20261222195753";
+import { showLibrary } from "./library.js?v=20261222195753";
+import { estimateRun } from "./estimate.js?v=20261222195753";
+import { showLearning } from "./learning.js?v=20261222195753";
+import { showCosts } from "./costs.js?v=20261222195753";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222195753";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222195753";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -454,19 +455,24 @@ async function showJob(id) {
     resultBlock(job, run));
 
   // Sheet picker
-  const perSheet = Number(rules.estimate_dollars_per_sheet ?? 0.03);
   const okAt = Number(rules.estimate_ok_dollars ?? 25);
   const estimateBox = h("div", { class: "estimate" });
   const runBtn = h("button", { class: "primary" }, job.status === "ready" ? "Run" : "Run again");
   const runMsg = h("div");
   const chosenCount = () => sheets.filter((s) => s.chosen).length;
   const paintEstimate = () => {
-    const n = chosenCount(); const est = n * perSheet;
+    const n = chosenCount();
+    const e = estimateRun(sheets.filter((s) => s.chosen), rules.estimate);
+    const est = e.high;
+    const kinds = [e.electrical && `${e.electrical} electrical`, e.other && `${e.other} other`,
+      e.unknown && `${e.unknown} with no readable name`].filter(Boolean).join(", ");
     estimateBox.replaceChildren(
-      h("div", {}, h("b", {}, money(est)), " estimated for ", n, " of ", sheets.length, " sheets"),
+      h("div", {}, h("b", {}, n ? `${money(e.low)} to ${money(e.high)}` : money(0)), " estimated for ", n, " of ", sheets.length, " sheets"),
+      n ? h("div", { class: "small muted" }, `${kinds}. Electrical sheets cost the most: Claude counts every mark on them.`
+        + (e.unknown && !e.electrical ? " No sheet name says electrical, so the range allows for some of the unnamed ones." : "")) : null,
       h("div", { class: "small muted" }, est > okAt
-        ? `Over ${money(okAt)}: you'll be asked to OK it before the run starts.`
-        : `Under ${money(okAt)}: it runs straight away. Hard cap ${money(rules.hard_cap_dollars ?? 70)}, 2 hours at most.`));
+        ? `The high end is over ${money(okAt)}: you'll be asked to OK it before the run starts.`
+        : `Under ${money(okAt)}: it runs straight away. Hard cap ${money(rules.hard_cap_dollars ?? 30)}, 2 hours at most.`));
     runBtn.disabled = active || n === 0;
   };
 
@@ -587,7 +593,7 @@ function resultBlock(job, run) {
       h("dt", {}, "Claude cost"), h("dd", {}, `${money(run.dollars)} (cap ${money(run.cap_dollars)}${run.stopped_at_cap ? ", reached" : ""})`),
       h("dt", {}, "Time"), h("dd", {}, run.seconds != null ? `${Math.round(run.seconds / 6) / 10} minutes` : ""),
       h("dt", {}, "Tokens"), h("dd", {}, `${tokens.toLocaleString()} in ${run.claude_calls} Claude calls`),
-      h("dt", {}, "Run"), h("dd", {}, `${when(run.started_at)}${job.estimate_dollars != null ? ` · estimate was ${money(job.estimate_dollars)}` : ""}`)));
+      h("dt", {}, "Run"), h("dd", {}, `${when(run.started_at)}${job.estimate_dollars != null ? ` · estimate was up to ${money(job.estimate_dollars)}` : ""}`)));
   }
   return h("div", {}, parts);
 }
@@ -624,10 +630,10 @@ async function startRun(id, okOver, btn, msg) {
       throw new Error(text);
     }
     if (data.needs_ok) {
-      const ok = h("button", { class: "primary" }, `OK, run for about ${money(data.estimate_dollars)}`);
+      const ok = h("button", { class: "primary" }, `OK, run for up to about ${money(data.estimate_dollars)}`);
       ok.addEventListener("click", () => startRun(id, true, ok, msg));
       msg.replaceChildren(h("div", { class: "notice" },
-        `The estimate is ${money(data.estimate_dollars)}, over ${money(data.ok_threshold)}. The run still stops at ${money(data.cap_dollars)}.`),
+        `The estimate is ${data.estimate_low != null ? `${money(data.estimate_low)} to ` : ""}${money(data.estimate_dollars)}, and its high end is over ${money(data.ok_threshold)}. The run still stops at ${money(data.cap_dollars)}.`),
         ok, " ", h("button", { onclick: () => { msg.replaceChildren(); btn.disabled = false; } }, "Cancel"));
       return;
     }
