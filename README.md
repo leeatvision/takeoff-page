@@ -7,6 +7,8 @@ in a private repo. Never put a plan set, a builder's document or a key in this r
 - `index.html`, `css/`, `js/app.js`: the page (sign-in, upload, sheet picker with estimate, Run, download).
 - `js/review.js`: review and corrections (milestone 3): marks on each sheet to click, add, delete, move and change,
   several at once; live counts; every change saved as a correction; the edited PDF.
+- `js/takeofflist.js`: the Takeoffs list: search, filters (status, builder, job, date, cost, review, uploader, test copies)
+  and sorting.
 - `js/costs.js`: the Costs page: Claude's cost by date, by task (a run split into its steps), by builder, and by
   date and task; a CSV download. It reads the run records and learning calls in Supabase; nothing is kept here.
 - `js/save.js`: saving a marked or edited PDF: which pages, then to the job's Drive folder or as a download.

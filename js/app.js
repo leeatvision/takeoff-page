@@ -12,7 +12,8 @@ import { showLibrary } from "./library.js?v=20261222232825";
 import { estimateRun } from "./estimate.js?v=20261222232825";
 import { showLearning } from "./learning.js?v=20261222232825";
 import { showCosts } from "./costs.js?v=20261222232825";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232825";
+import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261222232825";
+import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222232825";
 import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222232825";
 import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261222232825";
 
@@ -212,13 +213,12 @@ async function showHome() {
       h("p", {}, "You're signed in, but this account isn't on the takeoff app's list. Ask Lee to add it.")));
     return;
   }
-  const [{ data: builders, error: be }, { data: jobs, error: je }, driveJobs] = await Promise.all([
+  const [{ data: builders, error: be }, takeoffs, driveJobs] = await Promise.all([
     sb.from("builders").select("name,source,active").order("name"),
-    sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status,drive_job_id").order("created_at", { ascending: false }).limit(50),
+    loadTakeoffs(sb),
     jobsFromDrive(sb),
   ]);
-  if (be || je) throw be || je;
-  const names = await jobNames(sb, jobs.map((j) => j.drive_job_id));
+  if (be) throw be;
 
   // Builders come from the folder names in a Drive folder, every 15 minutes (Lee, 2026-12-20). Until the first Drive
   // list arrives, people can still add one here.
@@ -263,16 +263,7 @@ async function showHome() {
     }
   });
 
-  // Jobs as a list of rows that read on a phone too (Lee, 2026-12-20): plan set, builder and date, status on the right.
-  const list = h("div", { class: "card card-flush" }, h("div", { class: "card-head pad" }, h("h2", {}, icon("file", 16), "Recent takeoffs"),
-      h("span", { class: "count-badge" }, String(jobs.length))),
-    jobs.length ? h("ul", { class: "job-list" }, jobs.map((j) => h("li", {},
-      h("a", { href: `#/job/${j.id}` },
-        h("span", { class: "job-icon" }, icon("file", 20)),
-        h("span", { class: "job-main" }, h("span", { class: "job-name" }, (j.plan_name || "Plan set").replace(/\.pdf$/i, "")),
-          h("span", { class: "job-meta" }, `${j.builder || "No builder"} · ${names.has(j.drive_job_id) ? names.get(j.drive_job_id) + " · " : ""}${when(j.created_at)} · ${j.pages || "?"} sheets`)),
-        statusPill(j.status), icon("next", 18)))))
-      : h("p", { class: "muted pad" }, "No takeoffs yet."));
+  const list = takeoffList({ h, statusPill, money }, takeoffs);
   const marked = h("input", { type: "file", accept: "application/pdf,.pdf" });
   const markedMsg = h("div", { class: "small muted", style: "margin-top:8px" });
   marked.addEventListener("change", async () => {

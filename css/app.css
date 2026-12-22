@@ -371,6 +371,35 @@ ul.job-list a > .ui-icon { color: var(--g300); }
 .job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .job-name { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-meta { font-size: 13px; color: var(--g500); }
+/* Search and filters above the takeoffs (js/takeofflist.js) */
+.tl-tools { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--g150); background: var(--g50); }
+.tl-search { position: relative; }
+.tl-search .ui-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--g500); pointer-events: none; }
+.tl-search input { width: 100%; max-width: none; padding-left: 40px; font: inherit; }
+.tl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tl-chips .tag-chip { background: #fff; }
+.tl-chips .tag-chip b { margin-left: 0; }
+.tl-chips .tag-chip.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-text); }
+.tl-chips .tag-chip.on b { color: inherit; }
+.tl-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, calc(50% - 6px)), 1fr)); gap: 12px; }
+.tl-field { margin: 0; min-width: 0; }
+.tl-field select { display: block; width: 100%; max-width: none; margin-top: 6px; font-weight: 400; text-overflow: ellipsis; }
+.tl-field select.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.tl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tl-found { margin-right: auto; font-size: 13px; font-weight: 600; color: var(--ink); }
+.tl-line select { width: auto; min-height: 32px; padding: 0 8px; font-size: 13px; }
+.tl-foot { padding: 16px 20px; text-align: center; border-top: 1px solid var(--g150); }
+.tl-foot p { margin: 0; }
+@media (max-width: 700px) { .tl-tools { padding: 14px; } .tl-foot { padding: 14px; } }
+@media (max-width: 480px) {
+  .tl-chips { gap: 6px; } .tl-chips .tag-chip { flex: 1 1 auto; padding: 6px 7px; gap: 4px; }
+  .tl-field select { padding: 8px; }
+  ul.job-list a { display: grid; grid-template-columns: 40px minmax(0, 1fr) 18px; gap: 6px 12px; }
+  ul.job-list .pill { grid-column: 2; grid-row: 2; justify-self: start; }
+  ul.job-list a > .ui-icon { grid-column: 3; grid-row: 1; }
+  .job-name { white-space: normal; overflow-wrap: anywhere; }
+  .tl-line button { padding: 0 8px; } .tl-line .tl-found { flex: 1 0 100%; } .tl-line select { flex: 1; min-width: 0; }
+}
 .drop { position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 16px; border: 1.5px dashed var(--g300);
   border-radius: var(--r-md); background: var(--g50); color: var(--g600); font-weight: 500; font-size: 14px; cursor: pointer; }
 .drop:hover { border-color: var(--accent); background: var(--accent-soft); }
