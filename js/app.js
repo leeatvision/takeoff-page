@@ -4,15 +4,15 @@
 // review and edit the marks and download the edited PDF.
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222203202";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261222203805";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261222203202";
-import { showReview } from "./review.js?v=20261222203202";
-import { showLibrary } from "./library.js?v=20261222203202";
-import { showLearning } from "./learning.js?v=20261222203202";
-import { showCosts } from "./costs.js?v=20261222203202";
-import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222203202";
-import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222203202";
+import { icon } from "./icons.js?v=20261222203805";
+import { showReview } from "./review.js?v=20261222203805";
+import { showLibrary } from "./library.js?v=20261222203805";
+import { showLearning } from "./learning.js?v=20261222203805";
+import { showCosts } from "./costs.js?v=20261222203805";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261222203805";
+import { askPages, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261222203805";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
