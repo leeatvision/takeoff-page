@@ -8,11 +8,11 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222234708";
-import { ruleChat, suggestions } from "./teach.js?v=20261222234708";
-import { pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222234708";
-import { askSave, saveToDrive } from "./save.js?v=20261222234708";
-import { arrange } from "./spacing.js?v=20261222234708";
+import { icon } from "./icons.js?v=20261222235013";
+import { ruleChat, suggestions } from "./teach.js?v=20261222235013";
+import { pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222235013";
+import { askSave, saveToDrive } from "./save.js?v=20261222235013";
+import { arrange } from "./spacing.js?v=20261222235013";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {

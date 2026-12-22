@@ -602,3 +602,5 @@ select, input, textarea, .cost-pick { max-width: 100%; }
   .job-panels > .job-panel:last-child:not(:first-child) { border-left: none; padding-left: 0; border-top: 1px solid var(--g150); padding-top: 16px; }
   .job-actions > * { flex: 1 1 100%; }
 }
+/* Costs: a plan or job name that is one long word wraps instead of widening the table past the screen (Lee's rule) */
+.cost-table td:not(.num), .cost-table td:not(.num) div { overflow-wrap: anywhere; word-break: break-word; }
