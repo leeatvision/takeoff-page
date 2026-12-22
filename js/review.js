@@ -8,10 +8,11 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222224613";
-import { ruleChat, suggestions } from "./teach.js?v=20261222224613";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222224613";
-import { arrange } from "./spacing.js?v=20261222224613";
+import { icon } from "./icons.js?v=20261222225624";
+import { ruleChat, suggestions } from "./teach.js?v=20261222225624";
+import { pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222225624";
+import { askSave, saveToDrive } from "./save.js?v=20261222225624";
+import { arrange } from "./spacing.js?v=20261222225624";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -184,8 +185,8 @@ export async function showReview(ctx, jobId, startPage) {
   const filterBar = h("span", { class: "rv-filter", hidden: true });
   const saving = h("span", { class: "small muted" });
   const people = h("span", { class: "small muted" });
-  const dlBtn = h("button", { class: "primary" }, icon("download"), h("span", { class: "tb-label" }, "Download ", h("span", { class: "wide-only" }, "edited "), "PDF"));
-  dlBtn.addEventListener("click", () => downloadEdited());
+  const dlBtn = h("button", { class: "primary" }, icon("download"), h("span", { class: "tb-label" }, "Save ", h("span", { class: "wide-only" }, "edited "), "PDF"));
+  dlBtn.addEventListener("click", () => saveEdited());
   const dlMsg = h("span", { class: "small muted" });
   // "Done reviewing" (Lee, milestone 4): the job is scored on GitHub and Claude suggests rules from its corrections.
   const doneBtn = h("button", { class: "done-btn", title: "The review is finished: score this job and let Claude suggest rules from its corrections" }, ...tb("check", "Done reviewing"));
@@ -1302,10 +1303,11 @@ export async function showReview(ctx, jobId, startPage) {
   teachSugg.load().catch((e) => console.warn("suggested rules", e));
 
   // ---------- the edited PDF ----------
-  async function downloadEdited() {
-    const choice = await askPages(h);  // all pages, ticked pages or marked-up pages (Lee, 2026-12-21)
-    if (!choice) return;
+  async function saveEdited() {
     dlBtn.disabled = true;
+    const ask = await askSave({ sb, h, toast }, job).catch((e) => { fail("Save", e); return null; });
+    if (!ask) { dlBtn.disabled = false; return; }
+    const { choice, to } = ask;  // which pages, and to the job in Drive or as a download
     try {
       const fresh = await sb.from("jobs").select("edit_status,edited_at,edited_outputs,edit_message").eq("id", jobId).maybeSingle();
       if (fresh.error) throw fresh.error;
@@ -1329,10 +1331,12 @@ export async function showReview(ctx, jobId, startPage) {
         }
         if (job.edit_status !== "ready") throw new Error("It's taking longer than usual; try the button again in a minute.");
       }
-      dlMsg.textContent = "Downloading…";
+      dlMsg.textContent = to === "drive" ? "Sending to Drive…" : "Downloading…";
       const [parts, list] = await Promise.all([fetchParts(job.edited_outputs), pageList(sb, ctx.BUCKET, jobId, "edited")]);
       const { bytes } = await pickPages(parts, list, choice, joinPdfs);
-      savePdf(bytes, `${job.plan_name.replace(/\.pdf$/i, "")} - edited${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`);
+      const name = `${job.plan_name.replace(/\.pdf$/i, "")} - edited${list ? CHOICE_WORD[choice] : ""} ${localDate()}.pdf`;
+      if (to === "drive") await saveToDrive({ sb, toast }, job, bytes, name);
+      else savePdf(bytes, name);
       dlMsg.textContent = "";
     } catch (e) { dlMsg.textContent = ""; fail("Edited PDF", e); }
     dlBtn.disabled = false;

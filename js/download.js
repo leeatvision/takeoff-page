@@ -1,33 +1,17 @@
-// Downloading the marked or edited PDF (Lee, 2026-12-21): after Download, pick all pages (skipped ones too), only
+// The pages of a saved PDF (Lee, 2026-12-21; js/save.js asks): pick all pages (skipped ones too), only
 // the ticked pages, or only the marked-up pages. The front pages (count table, notes) always come first. The engine
 // writes a small list next to the PDF saying which page is which ("<kind>-pages.json"); a PDF made before that
-// has only the ticked pages, so it downloads whole.
+// has only the ticked pages, so it is saved whole.
 
 // The look the engine draws now (LAYOUT in its app/output.py). An edited PDF saved with a lower number is drawn again
 // from the saved marks when it's downloaded. Raise it only after the engine's change is live.
 export const LAYOUT = 4; // 2: grouped by type of mark; 3: crowded marks spaced apart; 4: subtotals by tag, Flags section (Lee, 2026-12-22)
 
-const CHOICES = [
+export const CHOICES = [
   ["all", "All pages", "Every page of the plan set, skipped ones too"],
   ["ticked", "Ticked pages", "Only the sheets ticked to be read"],
   ["marked", "Marked-up pages", "Only the sheets with marks, flags or notes"],
 ];
-
-// The choice, or null if closed. Shown before any downloading starts, so nobody waits to choose.
-export function askPages(h) {
-  return new Promise((resolve) => {
-    let overlay;
-    const close = (v) => { overlay.remove(); resolve(v); };
-    overlay = h("div", { class: "modal", onpointerdown: (e) => { if (e.target === overlay) close(null); } },
-      h("div", { class: "card modal-card" },
-        h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, "Download which pages?"),
-          h("button", { class: "link", onclick: () => close(null) }, "Close")),
-        ...CHOICES.map(([key, name, what]) => h("button", { class: "pick dl-pick", onclick: () => close(key) },
-          h("b", {}, name), h("span", { class: "small muted" }, what))),
-        h("p", { class: "small muted", style: "margin:0" }, "The count table and notes pages always come first.")));
-    document.body.append(overlay);
-  });
-}
 
 // Which page is which, or null for a PDF made before the list existed.
 export async function pageList(sb, bucket, jobId, kind) {

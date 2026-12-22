@@ -428,10 +428,6 @@ button.danger:hover:not(:disabled) { border-color: #7d1a14; background: #9a1f18;
   color: inherit; font: inherit; cursor: pointer; text-align: left; min-height: 44px; }
 .rv-fold-arrow { font-size: 1.1em; width: 1em; }
 
-/* Download which pages (Lee, 2026-12-21) */
-.dl-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
-  padding: 12px 14px; min-height: 56px; }
-
 /* ---- The app page itself never zooms (Lee, 2026-12-21: zooming could push the bottom buttons off screen) ----
    Dragging still scrolls the page; the plan viewer and the full-screen sheet keep their own pinch zoom
    (touch-action: none, handled in code). Text boxes use 16px on touch screens so iPhone doesn't zoom into them. */
@@ -500,3 +496,10 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 
 /* Tag picker: A to Z, scrolls when the list is long (Lee, 2026-12-22) */
 .tag-list { max-height: min(46vh, 360px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line, #e3e6eb); border-radius: 8px; padding: 4px 8px; }
+
+/* Save PDF (js/save.js) */
+.save-choice { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: var(--ink); font-size: 15px; cursor: pointer; }
+.save-choice input { margin: 3px 0 0; flex: none; }
+.save-choice span span { display: block; font-weight: 400; }
+.drive-saves { margin-top: 12px; }
+.drive-saves > div { margin-top: 4px; overflow-wrap: anywhere; }
