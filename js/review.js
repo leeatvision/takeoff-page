@@ -8,10 +8,10 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222205240";
-import { ruleChat, suggestions } from "./teach.js?v=20261222205240";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222205240";
-import { arrange } from "./spacing.js?v=20261222205240";
+import { icon } from "./icons.js?v=20261222213418";
+import { ruleChat, suggestions } from "./teach.js?v=20261222213418";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222213418";
+import { arrange } from "./spacing.js?v=20261222213418";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -433,12 +433,16 @@ export async function showReview(ctx, jobId, startPage) {
     return `Mark ${m.ref} (${m.tool}${m.run_tool && m.run_tool !== m.tool ? `, the run said ${m.run_tool}` : ""}) on ${where}${m.legend_words ? `, legend words "${m.legend_words}"` : ""}${m.text ? `; Claude's note: "${m.text}"` : ""}`;
   }
   let countScope = "sheet";
-  // One kind's total split by tag, like the PDF's legend: each mark is in the one line with exactly its tags, so the
-  // lines add up to the total (Lee, 2026-12-22). None when no mark has a tag.
+  // How many of one kind carry tags, like the PDF's legend: each tagged mark is in the one line with exactly its tags,
+  // so nothing counts twice; the rest of the total has none and gets no line (Lee, 2026-12-22).
   function byTag(list) {
     const c = new Map();
-    for (const m of list) { const k = [...new Set(m.conditions || [])].sort(); const name = k.join(" + "); c.set(name, { name: name || "no tag", tags: k.length, marks: [...(c.get(name)?.marks || []), m] }); }
-    if (![...c.keys()].some(Boolean)) return [];
+    for (const m of list) {
+      const tags = [...new Set(m.conditions || [])].sort(); const name = tags.join(" + ");
+      if (!name) continue;
+      if (!c.has(name)) c.set(name, { name, tags: tags.length, marks: [] });
+      c.get(name).marks.push(m);
+    }
     return [...c.values()].sort((a, b) => a.tags - b.tags || b.marks.length - a.marks.length || a.name.localeCompare(b.name));
   }
   // The marks list: each kind's symbol, code, name and count, with a tick box to show or hide it on the sheets.

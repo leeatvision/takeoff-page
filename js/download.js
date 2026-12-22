@@ -5,7 +5,7 @@
 
 // The look the engine draws now (LAYOUT in its app/output.py). An edited PDF saved with a lower number is drawn again
 // from the saved marks when it's downloaded. Raise it only after the engine's change is live.
-export const LAYOUT = 3; // 2: legends and count table grouped by type of mark; 3: crowded marks spaced apart (Lee, 2026-12-22)
+export const LAYOUT = 4; // 2: grouped by type of mark; 3: crowded marks spaced apart; 4: subtotals by tag, Flags section (Lee, 2026-12-22)
 
 const CHOICES = [
   ["all", "All pages", "Every page of the plan set, skipped ones too"],
