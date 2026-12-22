@@ -3,7 +3,7 @@
 // Removing keeps the row with status "removed": runs stop using it and old marks keep their look. No two marks
 // share a look or a code (ADR 0044), so every mark stays readable on the sheet. Flag and Condition belong to the
 // engine: their look can change, but they can't be renamed or removed.
-import { toolIcon } from "./review.js?v=20261222213418";
+import { toolIcon } from "./review.js?v=20261222214847";
 
 const SHAPES = ["circle", "square", "diamond", "triangle", "triangle down", "pentagon", "hexagon", "octagon", "star", "plus"];
 const LINES = ["solid", "dashed"];
@@ -19,6 +19,16 @@ export async function showLibrary(ctx) {
   main.classList.remove("wide");
   let tools = [];
   let showRemoved = false;
+  // Condition tags (Lee, 2026-12-22): the list people pick from on marks and that runs use, kept in the settings row
+  // "conditions" as {condition, tag, means}. The name is what marks store, so it can't change once made; the
+  // printed tag and its meaning can. Removing a tag takes it off the list; marks that have it keep it.
+  let tags = [];
+  const tagList = h("div");
+  const tagCard = h("div", { class: "card" },
+    h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, "Tags"),
+      h("button", { class: "primary", onclick: () => editTag(null) }, "+ Add a tag")),
+    h("p", { class: "small muted" }, "Conditions you can put on marks in review, such as a high ceiling. Each prints under its mark and gets its own subtotal. Runs use this list and its meanings to tag marks themselves."),
+    tagList);
   const search = h("input", { type: "text", placeholder: "Find a mark by name, code or family…" });
   const list = h("div");
   const addBtn = h("button", { class: "primary", onclick: () => edit(null) }, "+ Add a mark");
@@ -27,7 +37,7 @@ export async function showLibrary(ctx) {
     h("div", { class: "row", style: "justify-content:space-between" }, h("h1", {}, "Marks library"), addBtn),
     h("p", { class: "small muted" }, "Every mark a takeoff can put on a sheet: its look, code and family. Changes apply to the next run and to the review screen right away. Removing a mark stops runs using it; marks already on jobs keep it. Renaming renames it on every job."),
     h("div", { class: "row" }, search, h("label", { class: "tick", style: "margin:0" }, removedBox, " Show removed marks"))),
-  h("div", { class: "card" }, list));
+  h("div", { class: "card" }, list), tagCard);
   search.addEventListener("input", () => paint());
 
   async function load() {
@@ -177,5 +187,84 @@ export async function showLibrary(ctx) {
     return { shape: "circle", line: "solid", fill: "hollow", colour };
   }
 
+  async function loadTags() {
+    const { data, error } = await sb.from("settings").select("value").eq("key", "conditions").maybeSingle();
+    if (error) throw error;
+    tags = Array.isArray(data?.value) ? data.value : [];
+    paintTags();
+  }
+  const byTag = (a, b) => (a.tag || a.condition).localeCompare(b.tag || b.condition);
+  function paintTags() {
+    tagList.replaceChildren(tags.length ? h("table", { class: "lib" },
+      h("thead", {}, h("tr", {}, ["Printed as", "Name", "What it means", ""].map((x, i) => h("th", { class: i === 2 ? "wide-only" : "" }, x)))),
+      h("tbody", {}, [...tags].sort(byTag).map((c) => h("tr", { style: "cursor:pointer", onclick: () => editTag(c) },
+        h("td", { class: "code" }, c.tag), h("td", {}, c.condition), h("td", { class: "small muted wide-only" }, c.means || ""),
+        h("td", { class: "lib-edit" }, h("button", { class: "small" }, "Edit")))))) : h("p", { class: "muted" }, "No tags yet."));
+  }
+  async function saveTags(next) {
+    const { error } = await sb.from("settings").update({ value: next, updated_at: new Date().toISOString() }).eq("key", "conditions");
+    if (error) throw error;
+  }
+  function editTag(c) {
+    const isNew = !c;
+    const name = h("input", { type: "text", value: c?.condition || "", disabled: !isNew, placeholder: "e.g. exterior" });
+    const tag = h("input", { type: "text", value: c?.tag || "", maxlength: "16", style: "text-transform:uppercase", placeholder: "e.g. EXT" });
+    const means = h("textarea", { rows: 3, style: "width:100%;max-width:none", placeholder: "When it applies, in words a reader (and Claude) can check on the plans" }, c?.means || "");
+    const msg = h("div");
+    const now = () => ({ condition: name.value.trim().toLowerCase(), tag: (tag.value.trim() || name.value.trim()).toUpperCase(), means: means.value.trim() });
+    const problems = (n) => {
+      const out = [], others = tags.filter((x) => x !== c);
+      if (!n.condition) out.push("Give the tag a name.");
+      if (others.some((x) => x.condition.toLowerCase() === n.condition)) out.push(`"${n.condition}" is already a tag.`);
+      if (others.some((x) => (x.tag || "").toUpperCase() === n.tag)) out.push(`Another tag already prints as ${n.tag}.`);
+      return out;
+    };
+    const refresh = () => {
+      const p = problems(now());
+      msg.replaceChildren(...(p.length ? [h("div", { class: "notice small" }, p.map((x) => h("div", {}, x)))] : []));
+      save.disabled = p.length > 0;
+    };
+    const close = () => overlay.remove();
+    const save = h("button", { class: "primary" }, isNew ? "Add the tag" : "Save");
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        await loadTags();  // someone may have just changed the list
+        const n = now();
+        if (problems(n).length) { refresh(); return; }
+        await saveTags(isNew ? [...tags, n] : tags.map((x) => (x.condition === c.condition ? n : x)));
+        toast(isNew ? `Tag ${n.tag} added.` : `Tag ${n.tag} saved.`);
+        close(); await loadTags();
+      } catch (e) { fail("Couldn't save the tag", e); save.disabled = false; }
+    });
+    let sure = false;
+    const remove = c ? h("button", {}, "Remove from the list") : null;
+    remove?.addEventListener("click", async () => {
+      if (!sure) {
+        sure = true;
+        let count = 0;
+        try { ({ count } = await sb.from("marks").select("id", { count: "exact", head: true }).contains("conditions", [c.condition]).eq("deleted", false)); } catch { /* only a count */ }
+        remove.textContent = count ? `Remove: ${count} mark${count > 1 ? "s" : ""} keep it. Sure?` : "Remove: are you sure?";
+        return;
+      }
+      try {
+        await loadTags();
+        await saveTags(tags.filter((x) => x.condition !== c.condition));
+        toast(`Tag ${c.tag} removed. Marks that have it keep it, and you can still take it off them in review.`);
+        close(); await loadTags();
+      } catch (e) { fail("Couldn't remove the tag", e); }
+    });
+    [name, tag].forEach((x) => x.addEventListener("input", refresh));
+    const field = (label, el) => h("div", {}, h("label", {}, label), el);
+    const overlay = h("div", { class: "modal", onclick: (e) => { if (e.target === overlay) close(); } },
+      h("div", { class: "card modal-card" },
+        h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, isNew ? "Add a tag" : `Edit ${c.tag}`), h("button", { class: "link", onclick: close }, "Close")),
+        field(isNew ? "Name (marks keep this; it can't change later)" : "Name (can't change)", name),
+        field("Printed as (under the mark and in the legend)", tag),
+        field("What it means", means), msg, h("div", { class: "row" }, save, remove)));
+    document.body.append(overlay); refresh(); (isNew ? name : tag).focus();
+  }
+
   try { await load(); } catch (e) { fail("Couldn't load the library", e); }
+  try { await loadTags(); } catch (e) { tagList.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the tags.")); console.warn(e); }
 }
