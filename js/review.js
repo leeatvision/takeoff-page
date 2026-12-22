@@ -8,9 +8,9 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261222203805";
-import { ruleChat, suggestions } from "./teach.js?v=20261222203805";
-import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222203805";
+import { icon } from "./icons.js?v=20261222203844";
+import { ruleChat, suggestions } from "./teach.js?v=20261222203844";
+import { askPages, pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261222203844";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -318,9 +318,11 @@ export async function showReview(ctx, jobId, startPage) {
         g.append(num);
       }
       if (m.kind === "mark" && m.conditions?.length) {  // condition tags under the mark, as in the PDF
-        const tag = svg("text", { x: 0, y: size / 2 + fs * 1.1, "font-size": fs * 0.8, "text-anchor": "middle", class: "tag" });
-        tag.textContent = m.conditions.map(tagOf).join(" · ");
-        g.append(tag);
+        m.conditions.forEach((c, i) => {  // one tag per line, stacked under the mark, as in the PDF
+          const tag = svg("text", { x: 0, y: size / 2 + fs * (1.1 + 0.85 * i), "font-size": fs * 0.8, "text-anchor": "middle", class: "tag" });
+          tag.textContent = tagOf(c);
+          g.append(tag);
+        });
       }
       if (state.selected.has(m.id)) g.append(svg("circle", { r: size / 2 + 5, class: "ring" }));
       layer.append(g);
