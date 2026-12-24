@@ -25,5 +25,10 @@ fetches this app's folder from the private brand repo (secret `BRAND_TOKEN`, var
 `scripts/build.mjs` fills them into the page, and the result is published to GitHub Pages (Settings > Pages > Source:
 GitHub Actions). Without the brand files the build uses the neutral `brand-default/` (local preview only).
 
+## Moving to Cloudflare (2026-12-24)
+`.github/workflows/deploy-cloudflare.yml` builds the same page and publishes it to Cloudflare (`wrangler.jsonc`), then
+`scripts/check-live.mjs` checks that every file on the new address matches the build. It needs the secret
+`CLOUDFLARE_API_TOKEN` and does nothing without it. GitHub Pages keeps publishing until the new address is tested.
+
 ## Releasing a change
 Run `sh scripts/new-version.sh` before merging a page change. It stamps a new version on the page files so phones load the new code right away (the page also checks `version.json` and reloads itself when a newer version is live).

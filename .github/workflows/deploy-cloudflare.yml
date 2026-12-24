@@ -1,0 +1,60 @@
+# Builds the takeoff page and publishes it to Cloudflare on every push to main (deploy.yml still publishes the
+# GitHub Pages copy until the move is finished). Needs the CLOUDFLARE_API_TOKEN secret ("Edit Cloudflare Workers");
+# without it nothing is published. Brand files: see deploy.yml.
+# Third-party steps are pinned to exact versions so a changed tag can't alter the build.
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_KEY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - name: No key yet
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::CLOUDFLARE_API_TOKEN is not set, so nothing was published to Cloudflare."
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ vars.BRAND_REPO }}
+          token: ${{ secrets.BRAND_TOKEN }}
+          path: .brand-repo
+          sparse-checkout: ${{ vars.BRAND_PATH }}
+          persist-credentials: false
+      - if: env.HAS_KEY == 'true'
+        run: test -n "$BRAND_PATH" && mv ".brand-repo/$BRAND_PATH" brand && rm -rf .brand-repo
+        env:
+          BRAND_PATH: ${{ vars.BRAND_PATH }}
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - if: env.HAS_KEY == 'true'
+        run: node scripts/build.mjs
+        env:
+          REQUIRE_BRAND: "1"
+      - name: Publish
+        if: env.HAS_KEY == 'true'
+        run: npx --yes wrangler@4.177.0 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.ndjson
+      - name: Check every published file on the new address
+        if: env.HAS_KEY == 'true'
+        run: node scripts/check-live.mjs "$RUNNER_TEMP/wrangler.ndjson"
