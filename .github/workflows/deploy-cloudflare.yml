@@ -1,4 +1,4 @@
-# Builds the takeoff page and publishes it to Cloudflare on every push to main (deploy.yml still publishes the
+# Builds the takeoff page and publishes it to Cloudflare Pages on every push to main (deploy.yml still publishes the
 # GitHub Pages copy until the move is finished). Needs the CLOUDFLARE_API_TOKEN secret ("Edit Cloudflare Workers");
 # without it nothing is published. Brand files: see deploy.yml.
 # Third-party steps are pinned to exact versions so a changed tag can't alter the build.
@@ -48,13 +48,18 @@ jobs:
         run: node scripts/build.mjs
         env:
           REQUIRE_BRAND: "1"
+      # The Cloudflare Pages project is named after the app (brand.json appName, "My App" -> my-app), so the name
+      # stays out of this repo. Renaming the app means making a project with the new name first.
       - name: Publish
         if: env.HAS_KEY == 'true'
-        run: npx --yes wrangler@4.177.0 deploy
+        run: |
+          PROJECT=$(node -p 'JSON.parse(fs.readFileSync("brand/brand.json", "utf8")).appName.toLowerCase().replace(/[^a-z0-9]+/g, "-")')
+          echo "ADDRESS=https://$PROJECT.pages.dev" >> "$GITHUB_ENV"
+          npx --yes wrangler@4.177.0 pages deploy _site --project-name "$PROJECT" --branch main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: d53004de9878620a91ea574b30754307 # not a secret
           WRANGLER_SEND_METRICS: "false"
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.ndjson
       - name: Check every published file on the new address
         if: env.HAS_KEY == 'true'
-        run: node scripts/check-live.mjs "$RUNNER_TEMP/wrangler.ndjson"
+        run: node scripts/check-live.mjs "$ADDRESS"
