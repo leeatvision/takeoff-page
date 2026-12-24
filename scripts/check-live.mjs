@@ -1,14 +1,10 @@
 // After a Cloudflare publish: every file in _site/ must come back from the live address exactly as built.
 // A brand-new address or version can take a little while to answer, so each file is tried for up to two minutes.
-// Usage: node scripts/check-live.mjs <wrangler output file, or an address>
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+// Usage: node scripts/check-live.mjs <address>
+import { readdirSync, readFileSync, statSync } from "node:fs";
 
-const arg = process.argv[2];
-const url = existsSync(arg)
-  ? readFileSync(arg, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.type === "deploy")?.targets?.[0]
-  : arg;
-if (!url) { console.error("No address in Wrangler's output."); process.exit(1); }
-const base = `${url.startsWith("http") ? url : `https://${url}`}`.replace(/\/$/, "");
+if (!process.argv[2]) { console.error("Which address?"); process.exit(1); }
+const base = process.argv[2].replace(/\/$/, "");
 const files = readdirSync("_site", { recursive: true }).map(String)
   .filter((f) => statSync(`_site/${f}`).isFile() && f !== ".nojekyll");
 
